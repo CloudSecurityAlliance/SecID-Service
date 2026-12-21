@@ -622,6 +622,27 @@ describe("a search with a version and no source", () => {
     expect(keys.filter((k) => k === "secid:*")).toHaveLength(1);
   });
 
+  it("a source name with one of its versions is found", async () => {
+    for (const q of ["secid:weakness/top10@2021", "secid:control/ccm@4.0"]) {
+      const r = await rest(q);
+      expect(r.status).toBe("found");
+      expect(secids(r).some((s) => s.includes(q.slice(q.indexOf("@"))))).toBe(true);
+    }
+  });
+
+  it("a source name with an unknown version lists the known ones", async () => {
+    const r = await rest("secid:weakness/top10@1999");
+    expect(r.status).not.toBe("found");
+    expect(r.message).toContain("2021");
+  });
+
+  it("a dot in the version does not make the term a domain", () => {
+    expect(parseSecID("secid:reference/900-1@Rev.5", registry)).toMatchObject({
+      namespace: null, name: "900-1", version: "Rev.5",
+    });
+    expect(parseSecID("secid:reference/unknown.example/x@1.0", registry).namespace).toBe("unknown.example");
+  });
+
   it("an unknown item with a version is still not_found", () => {
     expect(run("secid:reference/900-9@rev1").status).toBe("not_found");
   });

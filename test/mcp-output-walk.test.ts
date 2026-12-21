@@ -282,6 +282,8 @@ describe("MCP output: registry walk (#67)", () => {
     expect(envelopeViolations(raw, "raw").map((v) => v.why)).toContain("not declared at this location");
   });
 
+  // Grows with the registry (3 s locally, 6.5 s on a slow CI runner), so it gets
+  // the same allowance as hookTimeout: a false timeout blocks a deploy.
   it("keeps registry and query text inside the envelope for every source, version and example", () => {
     const queries = registryQueries();
     // Sanity: the walk really covers the registry (about 13,000 queries today).
@@ -292,7 +294,7 @@ describe("MCP output: registry walk (#67)", () => {
     }
     expect(violations.slice(0, 20)).toEqual([]);
     expect(violations.length).toBe(0);
-  });
+  }, 60_000);
 
   it("keeps registry text inside the envelope on the KV-only paths (root, type listings, bare search)", async () => {
     // seed-kv.ts builds type metadata from TYPE_SHORT_DESCRIPTIONS, not

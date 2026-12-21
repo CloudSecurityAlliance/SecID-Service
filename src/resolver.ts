@@ -63,7 +63,10 @@ export function resolve(
 
   // Has name but no namespace → cross-source search across type
   if (!parsed.namespace && parsed.name) {
-    return searchWithVersion(parsed, (p) => typeScopedSearch(query, p, typeRegistry));
+    return (
+      searchSourceVersion(query, parsed, typeRegistry) ??
+      searchWithVersion(parsed, (p) => typeScopedSearch(query, p, typeRegistry))
+    );
   }
 
   const ns = Object.hasOwn(typeRegistry, parsed.namespace!)
@@ -275,6 +278,31 @@ function resolveWithName(
 
   // Has subpath → resolve against children (Level 4)
   return resolveSubpath(query, parsed, matchedNode, ns);
+}
+
+/**
+ * `secid:weakness/top10@2021`: the term names a source, and the version is the
+ * source's own. Answer it exactly as if the namespace had been given, so a
+ * version the source has is found and an unknown one lists the known versions.
+ * Null when no source of that name knows its versions.
+ */
+function searchSourceVersion(
+  query: string,
+  parsed: ParsedSecID,
+  typeRegistry: Record<string, RegistryNamespace>
+): ResolveResponse | null {
+  if (!parsed.version || parsed.subpath) return null;
+  const hits: ResultEntry[] = [];
+  let other: ResolveResponse | null = null;
+  for (const [namespace, ns] of Object.entries(typeRegistry)) {
+    const node = ns.match_nodes.find((n) => nodeMatches(n, parsed.name!, false));
+    if (!node) continue;
+    if (!node.data.versions_available?.length && !versionChildren(node).length) continue;
+    const r = resolveWithName(query, { ...parsed, namespace }, ns, typeRegistry);
+    if (r.status === "found" || r.status === "corrected") hits.push(...r.results);
+    else other ??= r;
+  }
+  return hits.length > 0 ? response(query, "found", hits) : other;
 }
 
 /**
