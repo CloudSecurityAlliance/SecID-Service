@@ -250,6 +250,65 @@ describe("the version of its source an item comes from (#89)", () => {
     expect(secid("800-63-5")).toBeNull();
     expect(secid("csf-2.0")).toBeNull(); // csf 2.0 or csf-2 0
   });
+  it("names the versions that have an item when the one asked for lacks it (#96)", () => {
+    for (const required of [false, true]) {
+      const reg = make(["current", "withdrawn"], required);
+      const old = ask("test.example/req@rev3#old", reg);
+      // The version asked for, never the other version's item: it can be another control (SecID ADR-015)
+      expect(old).toMatchObject({ status: "related", results: [{ secid: "secid:control/test.example/req@rev3", data: { official_name: "rev3" } }] });
+      expect(old.results).toHaveLength(1);
+      expect(urls(old)).toEqual([]);
+      expect(old.message).toBe('Item "old" not found in version rev3. Listed in rev2 (withdrawn): secid:control/test.example/req@rev2#old. The same id can mean something else there.');
+      expect(ask("test.example/req@rev2#new", reg).message).toContain("Listed in rev3 (current): secid:control/test.example/req@rev3#new.");
+      // A corrected spelling of the version does not make it an exact answer
+      expect(ask("test.example/req@r3#old", reg)).toMatchObject({ status: "related", message: old.message });
+      const none = ask("test.example/req@rev3#none", reg);
+      expect(none).toMatchObject({ status: "related", message: 'Item "none" not found in version rev3.', results: old.results });
+    }
+  });
+  it("counts a pattern that spells out its ids as a list, and no other pattern (#96)", () => {
+    expect(local(`${scoped}@4.19#CWE-1448`).message).toContain(`Listed in 5.0: ${scoped}@5.0#CWE-1448.`);
+    const reg = make(["current", "withdrawn"]);
+    const node = reg.control["test.example"].match_nodes[0];
+    const item = node.children!.find((c) => c.patterns[0] === "^rev2$")!.children![0];
+    const named = (pattern: string, id: string) => {
+      Object.assign(item, { patterns: [pattern], data: {} });
+      return ask(`test.example/req@rev3#${id}`, reg).message!.includes("Listed in rev2");
+    };
+    for (const p of ["^A-1$", "(?i)^a-(?:1|2)$", "^A-1(?:\\.1)?$", "^A-1(?:\\(2\\))?$"]) expect(named(p, "A-1"), p).toBe(true);
+    for (const p of ["^A-\\d$", "^A-[0-9]$", "^A-.$", "^A-1+$", "^A-1*$", "^A-1{1}$", "^\\w-1$"]) expect(named(p, "A-1"), p).toBe(false);
+  });
+  it("describes a version that has no metadata (#96)", () => {
+    const reg = make(["current", "withdrawn"], true);
+    delete (reg.control["test.example"].match_nodes[0].children!.find((c) => c.patterns[0] === "^rev3$") as Partial<MatchNode>).data;
+    expect(ask("test.example/req@rev3#old", reg)).toMatchObject({ status: "related",
+      results: [{ secid: "secid:control/test.example/req@rev3", data: { official_name: "rev3", urls: [] } }] });
+  });
+  it("names the latest versions first, drafts last, and at most three (#96)", () => {
+    const reg = make(["current", "withdrawn"]);
+    const node = reg.control["test.example"].match_nodes[0];
+    node.children!.push(branch("rev1", ["old", "first"]), branch("rev4", ["old", "soon"]), branch("rev0", ["old"]));
+    node.data.versions_available = [{ version: "rev1", release_date: "2020-01-01" }, { version: "rev4", status: "draft", release_date: "2025-01-01" },
+      { version: "rev0" }, ...node.data.versions_available!];
+    const named = (id: string) => [...ask(`test.example/req@rev3#${id}`, reg).message!.matchAll(/@(rev\d)#/g)].map((m) => m[1]);
+    expect(named("old")).toEqual(["rev2", "rev1", "rev0"]);
+    expect(ask("test.example/req@rev3#old", reg).message).toContain("; and 1 more.");
+    expect(named("soon")).toEqual(["rev4"]);
+  });
+  it("names an item without a version, and no version that only has a pattern (#96)", () => {
+    const reg = make(["current", "withdrawn"]);
+    const node = reg.control["test.example"].match_nodes[0];
+    const rev2Branch = node.children!.find((c) => c.patterns[0] === "^rev2$")!;
+    rev2Branch.children = [{ patterns: ["^[a-z]+$"], description: "Item", weight: 100, data: { url: "https://test.example/{id}" } }];
+    expect(ask("test.example/req@rev3#old", reg).message).toBe(
+      'Item "old" not found in version rev3. Listed without a version: secid:control/test.example/req#old. It can be from another edition.');
+    expect(ask("test.example/req@rev3#other", reg).message).toBe('Item "other" not found in version rev3.');
+    for (const known of [["other"], { other: "Its name" }]) {
+      rev2Branch.children[0].data.known_values = known;
+      expect(ask("test.example/req@rev3#other", reg).message).toContain("Listed in rev2 (withdrawn)");
+      expect(ask("test.example/req@rev3#toString", reg).message).toBe('Item "toString" not found in version rev3.');
+    }
+  });
   it("corrects a version written in another case, without a message", () => {
     const r = ask("test.example/req@REV2#same");
     expect(r.status).toBe("corrected");

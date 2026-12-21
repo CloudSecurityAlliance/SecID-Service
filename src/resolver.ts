@@ -831,9 +831,10 @@ function resolveVersioned(
   if (!parsed.subpath) {
     const nameSlug = extractNameSlug(node, parsed.name ?? undefined);
     const data: Record<string, unknown> = {
-      official_name: versionChild.data.official_name ?? versionChild.description,
-      urls: versionChild.data.urls ?? [],
-      note: versionChild.data.note ?? null,
+      // The JSON schema lets a node leave out `data`.
+      official_name: versionChild.data?.official_name ?? versionChild.description,
+      urls: versionChild.data?.urls ?? [],
+      note: versionChild.data?.note ?? null,
     };
     if (versionChild.children && versionChild.children.length > 0) {
       data.patterns = versionChild.children.map((c) => ({
@@ -881,11 +882,47 @@ function resolveVersioned(
   const versioned = resolveItemVersion(query, parsed, versionChild, versionChild.children, node);
   if (versioned) return versioned;
 
+  return itemNotInVersion(query, parsed, node, versionChild);
+}
+
+/** How many other versions a message names. */
+const MAX_NAMED_VERSIONS = 3;
+
+/**
+ * The version asked for does not have the item: describe that version, and name the
+ * versions that do have the id, latest first (SecID ADR-019). Their item is not
+ * returned: publishers reuse ids for other items, so it can be another control
+ * (ADR-015). Only versions that list their ids are named: a pattern such as
+ * `^[A-Z]{3}-\d+$` shows the form of an id and not that it exists.
+ */
+function itemNotInVersion(
+  query: string,
+  parsed: ParsedSecID,
+  node: MatchNode,
+  asked: MatchNode
+): ResolveResponse {
+  const item = parsed.subpath!;
+  const source = `secid:${parsed.type}/${parsed.namespace}/${extractNameSlug(node, parsed.name ?? undefined)}`;
+  const lists = (children: MatchNode[]) => children.some((c) => namesItem(c, item) && nodeMatches(c, item, true));
+  const having = [...(node.data.versions_available ?? [])]
+    .sort((a, b) => Number(isDraft(a)) - Number(isDraft(b)) || (b.release_date ?? "").localeCompare(a.release_date ?? ""))
+    .filter(({ version }) => {
+      const branch = versionChildren(node).find((c) => matchesAnyPattern(c.patterns, version));
+      return branch !== asked && lists(branch?.children ?? []);
+    })
+    .map(({ version, status }) => `${version}${status ? ` (${status})` : ""}: ${source}@${version}#${item}`);
+  const more = having.length > MAX_NAMED_VERSIONS ? `; and ${having.length - MAX_NAMED_VERSIONS} more` : "";
+  let where = "";
+  if (having.length > 0) {
+    where = ` Listed in ${having.slice(0, MAX_NAMED_VERSIONS).join("; ")}${more}. The same id can mean something else there.`;
+  } else if (!node.data.version_required && lists(itemChildren(node))) {
+    where = ` Listed without a version: ${source}#${item}. It can be from another edition.`;
+  }
   return response(
     query,
     "related",
-    [],
-    `Item "${parsed.subpath}" not found in version ${parsed.version}.`
+    resolveVersioned(query, { ...parsed, subpath: null }, node).results,
+    `Item "${item}" not found in version ${parsed.version}.${where}`
   );
 }
 
@@ -987,6 +1024,19 @@ function tableUrl(node: MatchNode, id: string): string | undefined {
   const table = node.data?.lookup_table;
   const entry = table && Object.hasOwn(table, id) ? table[id] : undefined;
   return typeof entry === "string" ? entry : entry?.url;
+}
+
+/** A pattern that spells out its ids, as `^CWE-(?:79|89)$` does: no classes, wildcards or repetition. */
+function spellsOutIds(pattern: string): boolean {
+  const rest = pattern.replace(/^\(\?i\)/, "").replace(/\\[^A-Za-z0-9]/g, "");
+  return !/[\\.+*[{]/.test(rest);
+}
+
+/** The registry names this item, in a table, a list or its pattern, and not only the form of its id. */
+function namesItem(node: MatchNode, id: string): boolean {
+  const known = node.data?.known_values;
+  return !!tableUrl(node, id) || (Array.isArray(known) ? known.includes(id) : !!known && Object.hasOwn(known, id)) ||
+    (node.patterns ?? []).some((p) => spellsOutIds(p) && matchesAnyPattern([p], id));
 }
 
 /** The one version a source calls current. Null when it names none, or several. */
