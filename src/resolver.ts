@@ -767,7 +767,7 @@ function resolveSubpath(
       }
       return qualifierNotFoundResponse(query, results, parsed.qualifiers!);
     }
-    return response(query, "found", filtered, olderVersionNote(filtered, parsed, node));
+    return response(query, "found", filtered, itemNotes(filtered, parsed, node, itemChildren(node)));
   }
 
   // Check if subpath matched but lang was unavailable (results empty due to lang skip)
@@ -870,7 +870,7 @@ function resolveVersioned(
       }
       return qualifierNotFoundResponse(query, results, parsed.qualifiers!);
     }
-    return response(query, "found", filtered, olderVersionNote(filtered, parsed, node));
+    return response(query, "found", filtered, itemNotes(filtered, parsed, node, versionChild.children));
   }
 
   // Check if subpath matched but lang was unavailable
@@ -1125,6 +1125,31 @@ function olderVersionNote(results: ResultEntry[], parsed: ParsedSecID, node: Mat
   }
   const status = older.version_status ? ` (${older.version_status})` : "";
   return `${older.secid} is from version ${older.version}${status}. The latest version is ${current.version} (${source}@${current.version}), where the same id can be missing or mean something else.`;
+}
+
+/**
+ * In words: the source no longer uses this number, and where it went. Such an item has
+ * a page and is `found`, so without this it looks like any other item of its version.
+ * The text is the registry's, which is why it goes in the message.
+ */
+function notInUseNote(results: ResultEntry[], item: string, children: MatchNode[]): string | undefined {
+  for (const res of results) {
+    if (!("url" in res)) continue;
+    const child = children.find(
+      (c) => (c.data?.type === "moved" || c.data?.type === "withdrawn") && tableUrl(c, item) === res.url && matchesAnyPattern(c.patterns, item)
+    );
+    if (!child) continue;
+    const known = child.data.known_values;
+    const text = known && !Array.isArray(known) && Object.hasOwn(known, item) ? known[item] : undefined;
+    const version = res.version ? ` in version ${res.version}` : "";
+    return `${res.secid} is no longer in use${version}. ${text ? `The registry says: "${text}"` : "Its page says where it went."}`;
+  }
+  return undefined;
+}
+
+function itemNotes(results: ResultEntry[], parsed: ParsedSecID, node: MatchNode, children: MatchNode[]): string | undefined {
+  const notes = [notInUseNote(results, parsed.subpath!, children), olderVersionNote(results, parsed, node)];
+  return notes.filter(Boolean).join(" ") || undefined;
 }
 
 // ── Editions of an Item ──

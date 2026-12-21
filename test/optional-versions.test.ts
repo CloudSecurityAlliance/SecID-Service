@@ -142,6 +142,26 @@ describe("the version of its source an item comes from (#89)", () => {
       expect(r.results[0], q).not.toHaveProperty("versions_available");
     }
   });
+  it("says when a number is no longer in use, and where it went (#102)", () => {
+    const reg = make(["current", "withdrawn"]);
+    const node = reg.control["test.example"].match_nodes[0];
+    const gone = (type: string, id: string, text?: string): MatchNode => ({ patterns: [`^${id}$`], description: "Gone", weight: 100,
+      data: { type, lookup_table: { [id]: `https://test.example/rev3/${id}` }, ...(text ? { known_values: { [id]: text } } : {}) } });
+    const nodes = () => [gone("moved", "m", "Moved to new"), gone("withdrawn", "w")];
+    node.children!.unshift(...nodes());
+    node.children!.find((c) => c.description === "rev3")!.children!.push(...nodes());
+    for (const at of ["", "@rev3"]) {
+      const r = ask(`test.example/req${at}#m`, reg);
+      expect(r.status).toBe("found");
+      expect(r.results[0]).toMatchObject({ url: "https://test.example/rev3/m", ...rev3 });
+      expect(r.message).toBe(`secid:control/test.example/req${at}#m is no longer in use in version rev3. The registry says: "Moved to new"`);
+      expect(ask(`test.example/req${at}#w`, reg).message).toBe(
+        `secid:control/test.example/req${at}#w is no longer in use in version rev3. Its page says where it went.`);
+      expect(ask(`test.example/req${at}#new`, reg).message).toBeUndefined();
+    }
+    // In use in the older version, so only the note about the version.
+    expect(ask("test.example/req@rev2#old", reg).message).not.toContain("no longer in use");
+  });
   it("says in words that the version is not the latest, and only then", () => {
     expect(ask("test.example/req#old").message).toBe(
       "secid:control/test.example/req#old is from version rev2 (withdrawn). The latest version is rev3 (secid:control/test.example/req@rev3), where the same id can be missing or mean something else.");
