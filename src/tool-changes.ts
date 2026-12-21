@@ -93,6 +93,20 @@ const RFC3339_OR_ISO_DATE_RE =
  */
 export const TOOL_CHANGE_LOG: readonly ToolChangeEntry[] = [
   {
+    timestamp: "2026-12-21T20:33:00Z",
+    tool: "resolve",
+    change_type: "updated",
+    summary:
+      "A result for an item that its source moved or withdrew has a note that says so, with the source's text on where it went when the registry has it (#102). The NIST CSF example in the description is now an item of version 2.0, PR.AA-01.",
+  },
+  {
+    timestamp: "2026-12-21T20:33:00Z",
+    tool: "lookup",
+    change_type: "updated",
+    summary:
+      "A result for an item that its source moved or withdrew has a note that says so, with the source's text on where it went when the registry has it (#102).",
+  },
+  {
     timestamp: "2026-12-21T16:03:00Z",
     tool: "resolve",
     change_type: "updated",
