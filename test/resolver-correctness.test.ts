@@ -547,3 +547,202 @@ describe("extractNameSlug canonical name extraction (SecID#181)", () => {
     expect(secids(roundTrip)[0]).toBe("secid:control/gaminglabs.com/GLI-19");
   });
 });
+
+describe("a search with a version and no source", () => {
+  const link = (id: string) => `https://test.example/${id}`;
+  const registry = {
+    reference: {
+      "test.example": fakeNamespace([
+        {
+          patterns: ["(?i)^sp$"],
+          description: "Series",
+          weight: 100,
+          data: {},
+          children: [
+            {
+              patterns: ["^(?:900-1|900-1@rev1|900-1@rev2)$"],
+              description: "Publication",
+              weight: 100,
+              data: {
+                lookup_table: { "900-1": link("r2"), "900-1@rev1": link("r1"), "900-1@rev2": link("r2") },
+              },
+            },
+          ],
+        },
+      ] as unknown as RegistryNamespace["match_nodes"]),
+    },
+  } as unknown as Registry;
+  const run = (q: string) => resolve(parseSecID(q, registry), registry);
+  const urls = (r: ResolveResponse) => r.results.map((x) => (x as { url?: string }).url);
+
+  it.each(["secid:reference/900-1@rev1", "secid:reference/test.example/900-1@rev1"])(
+    "%s finds the item that carries the version",
+    (q) => {
+      const r = run(q);
+      expect(["found", "corrected"]).toContain(r.status);
+      expect(secids(r)).toEqual(["secid:reference/test.example/sp#900-1@rev1"]);
+      expect(urls(r)).toEqual([link("r1")]);
+    }
+  );
+
+  it.each(["secid:reference/900-1@rev9", "secid:reference/test.example/900-1@rev9"])(
+    "%s still helps, but as related, and says to check the version",
+    (q) => {
+      const r = run(q);
+      expect(r.status).toBe("related");
+      expect(r.message).toMatch(/version "rev9".*was not found.*check that it is the one you need/);
+      expect(secids(r)).toEqual(["secid:reference/test.example/sp#900-1"]);
+    }
+  );
+
+  it.each(["secid:reference/900-1@rev1", "secid:reference/test.example/900-1@rev1"])(
+    "%s keeps the qualifier failure when a qualifier excludes that version",
+    (q) => {
+      const r = run(`${q}?content_type=application/x-none`);
+      expect(["found", "corrected"]).not.toContain(r.status);
+      expect(r.message ?? "").not.toContain("which was not found");
+      expect(secids(r)).not.toContain("secid:reference/test.example/sp#900-1");
+    }
+  );
+
+  it("reads the global index once for both forms of the term", async () => {
+    const kv = env.secid_REGISTRY!;
+    const keys: string[] = [];
+    const counting = new Proxy(kv, {
+      get(target, prop) {
+        const value = Reflect.get(target, prop);
+        if (typeof value !== "function") return value;
+        return (...args: unknown[]) => {
+          if (prop === "get") keys.push(String(args[0]));
+          return value.apply(target, args);
+        };
+      },
+    }) as typeof kv;
+    await resolveFromKV(counting, "secid:reference/no-such-item-zz@rev1");
+    expect(keys.filter((k) => k === "secid:*")).toHaveLength(1);
+  });
+
+  it.each(["", "?lang=en"])("a versioned item with a subpath is not reported as found (%s)", (qualifier) => {
+    const r = run(`secid:reference/900-1@rev1#nonsense${qualifier}`);
+    expect(r.status).toBe("related");
+    expect(r.message).toContain('"nonsense" was not looked up');
+    expect(secids(r)).toEqual(["secid:reference/test.example/sp#900-1@rev1"]);
+  });
+
+  it("a source with the version is a candidate even when an item elsewhere matches the name", async () => {
+    // In the real registry FIPS and SP items match many bare numbers, so use a
+    // small registry in KV: one namespace has the item, the other the source.
+    const ns = (namespace: string, node: unknown) => ({
+      ...fakeNamespace([node] as unknown as RegistryNamespace["match_nodes"]), namespace,
+    });
+    const data: Record<string, unknown> = {
+      "secid:reference": {
+        type: "reference", description: "", namespace_count: 2,
+        namespaces: [{ namespace: "a.example" }, { namespace: "b.example" }],
+        child_index: [{ namespace: "a.example", name_slug: "sp", patterns: ["^900-1$"], open: false }],
+      },
+      "secid:*": {
+        child_index: [
+          { type: "reference", namespace: "b.example", name_slug: "900-1", level: "source", patterns: ["(?i)^900-1$"], open: false },
+        ],
+        name_index: [],
+      },
+      "secid:reference/a.example": ns("a.example", {
+        patterns: ["(?i)^sp$"], description: "Series", weight: 100, data: {},
+        children: [{ patterns: ["^900-1$"], description: "Item", weight: 100, data: { url: link("{id}") } }],
+      }),
+      "secid:reference/b.example": ns("b.example", {
+        patterns: ["(?i)^900-1$"], description: "Source", weight: 100,
+        data: { versions_available: [{ version: "7" }] }, children: [],
+      }),
+    };
+    const kv = { get: async (k: string) => data[k] ?? null } as unknown as KVNamespace;
+    const r = await resolveFromKV(kv, "secid:reference/900-1@7");
+    expect(r.status).toBe("found");
+    expect(secids(r)).toEqual(["secid:reference/b.example/900-1@7"]);
+  });
+
+  it("a source name with one of its versions is found", async () => {
+    for (const q of ["secid:weakness/top10@2021", "secid:control/ccm@4.0"]) {
+      const r = await rest(q);
+      expect(r.status).toBe("found");
+      expect(secids(r).some((s) => s.includes(q.slice(q.indexOf("@"))))).toBe(true);
+    }
+  });
+
+  it("a source name with an unknown version lists the known ones", async () => {
+    const r = await rest("secid:weakness/top10@1999");
+    expect(r.status).not.toBe("found");
+    expect(r.message).toContain("2021");
+  });
+
+  it("an item of a source version is found without the namespace", async () => {
+    const r = await rest("secid:weakness/top10@2021%23A01");
+    const named = await rest("secid:weakness/owasp.org/top10@2021%23A01");
+    expect(named.status).toBe("found");
+    expect(r.status).toBe("found");
+    expect(r.results).toEqual(named.results);
+  });
+
+  it("qualifiers apply to a source version", async () => {
+    const r = await rest("secid:weakness/top10@2021?content_type=application/x-none".replace("?", "%3F"));
+    expect(["found", "corrected"]).not.toContain(r.status);
+  });
+
+  it("an unknown version lists every source of that name", () => {
+    const source = (version: string) =>
+      fakeNamespace([
+        {
+          patterns: ["(?i)^strategy$"], description: "Strategy", weight: 100,
+          data: { versions_available: [{ version }] }, children: [],
+        },
+      ] as unknown as RegistryNamespace["match_nodes"]);
+    const reg = { reference: { "a.example": source("2020"), "b.example": source("2022") } } as unknown as Registry;
+    const r = resolve(parseSecID("secid:reference/strategy@1999", reg), reg);
+    expect(r.status).toBe("related");
+    expect(secids(r).map((s) => s.split("/")[1])).toEqual(expect.arrayContaining(["a.example", "b.example"]));
+    expect(r.message).toContain("2020");
+    expect(r.message).toContain("2022");
+  });
+
+  it("another spelling of a source version stays corrected", async () => {
+    const named = await rest("secid:control/nist.gov/800-53@REV5");
+    const r = await rest("secid:control/800-53@REV5");
+    expect(r.status).toBe("corrected");
+    expect(secids(r)).toEqual(secids(named));
+  });
+
+  it("an exact versioned item is found even when a source has the same name", () => {
+    const both = structuredClone(registry) as unknown as Record<string, Record<string, RegistryNamespace>>;
+    both.reference["test.example"].match_nodes.push({
+      patterns: ["(?i)^900-1$"], description: "A source with the item's number", weight: 100,
+      data: { versions_available: [{ version: "7" }] }, children: [],
+    } as unknown as RegistryNamespace["match_nodes"][number]);
+    const reg = both as unknown as Registry;
+    const at = (v: string) => resolve(parseSecID(`secid:reference/900-1@${v}`, reg), reg);
+    expect(at("rev1").status).toBe("found");
+    expect(secids(at("rev1"))).toEqual(["secid:reference/test.example/sp#900-1@rev1"]);
+    expect(secids(at("7"))).toEqual(["secid:reference/test.example/900-1@7"]);
+    expect(at("99").status).not.toBe("found");
+  });
+
+  it("a dot in the version does not make the term a domain", () => {
+    expect(parseSecID("secid:reference/900-1@Rev.5", registry)).toMatchObject({
+      namespace: null, name: "900-1", version: "Rev.5",
+    });
+    expect(parseSecID("secid:reference/unknown.example/x@1.0", registry).namespace).toBe("unknown.example");
+  });
+
+  it("an unknown item with a version is still not_found", () => {
+    expect(run("secid:reference/900-9@rev1").status).toBe("not_found");
+  });
+
+  it("the live API does not answer FIPS 140-1 with 140-3 as found", async () => {
+    for (const q of ["secid:control/140@1", "secid:control/nist.gov/140@1"]) {
+      const r = await rest(q);
+      expect(r.status).toBe("related");
+      expect(r.message).toMatch(/version "1".*was not found.*check that it is the one you need/);
+    }
+    expect((await rest("secid:control/140")).status).toBe("found");
+  });
+});

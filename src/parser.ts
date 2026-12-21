@@ -149,7 +149,8 @@ export function parseSecID(input: string, registry: Registry): ParsedSecID {
     // (contains '.') or it might be an identifier for cross-source search.
     // Store remaining as-is for the resolver to handle.
     const firstSeg = segments[0];
-    if (firstSeg.includes(".")) {
+    // Only the part before "@" can be a domain: in "cwe@4.15" the dot belongs to the version.
+    if (firstSeg.split("@")[0].includes(".")) {
       // Looks like a domain but not in registry — set namespace, parse rest
       result.namespace = firstSeg;
       const afterDomain = segments.slice(1).join("/");

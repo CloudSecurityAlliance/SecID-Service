@@ -18,6 +18,7 @@ export class RegistryContext {
   private kv: KVNamespace;
   private typeCache = new Map<string, TypeIndex | null>();
   private nsCache = new Map<string, RegistryNamespace | null>();
+  private globalIndex: Promise<GlobalIndex | null> | undefined;
 
   constructor(kv: KVNamespace) {
     this.kv = kv;
@@ -74,7 +75,9 @@ export class RegistryContext {
   }
 
   async getGlobalIndex(): Promise<GlobalIndex | null> {
-    return this.kv.get<GlobalIndex>("secid:*", "json");
+    // The promise is cached, so concurrent callers share one read and one parse.
+    this.globalIndex ??= this.kv.get<GlobalIndex>("secid:*", "json");
+    return this.globalIndex;
   }
 
   async getFullRegistry(): Promise<Registry | null> {
