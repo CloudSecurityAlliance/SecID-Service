@@ -547,3 +547,64 @@ describe("extractNameSlug canonical name extraction (SecID#181)", () => {
     expect(secids(roundTrip)[0]).toBe("secid:control/gaminglabs.com/GLI-19");
   });
 });
+
+describe("a search with a version and no source", () => {
+  const link = (id: string) => `https://test.example/${id}`;
+  const registry = {
+    reference: {
+      "test.example": fakeNamespace([
+        {
+          patterns: ["(?i)^sp$"],
+          description: "Series",
+          weight: 100,
+          data: {},
+          children: [
+            {
+              patterns: ["^(?:900-1|900-1@rev1|900-1@rev2)$"],
+              description: "Publication",
+              weight: 100,
+              data: {
+                lookup_table: { "900-1": link("r2"), "900-1@rev1": link("r1"), "900-1@rev2": link("r2") },
+              },
+            },
+          ],
+        },
+      ] as unknown as RegistryNamespace["match_nodes"]),
+    },
+  } as unknown as Registry;
+  const run = (q: string) => resolve(parseSecID(q, registry), registry);
+  const urls = (r: ResolveResponse) => r.results.map((x) => (x as { url?: string }).url);
+
+  it.each(["secid:reference/900-1@rev1", "secid:reference/test.example/900-1@rev1"])(
+    "%s finds the item that carries the version",
+    (q) => {
+      const r = run(q);
+      expect(["found", "corrected"]).toContain(r.status);
+      expect(secids(r)).toEqual(["secid:reference/test.example/sp#900-1@rev1"]);
+      expect(urls(r)).toEqual([link("r1")]);
+    }
+  );
+
+  it.each(["secid:reference/900-1@rev9", "secid:reference/test.example/900-1@rev9"])(
+    "%s still helps, but as related, and says to check the version",
+    (q) => {
+      const r = run(q);
+      expect(r.status).toBe("related");
+      expect(r.message).toMatch(/version "rev9".*was not found.*check that it is the one you need/);
+      expect(secids(r)).toEqual(["secid:reference/test.example/sp#900-1"]);
+    }
+  );
+
+  it("an unknown item with a version is still not_found", () => {
+    expect(run("secid:reference/900-9@rev1").status).toBe("not_found");
+  });
+
+  it("the live API does not answer FIPS 140-1 with 140-3 as found", async () => {
+    for (const q of ["secid:control/140@1", "secid:control/nist.gov/140@1"]) {
+      const r = await rest(q);
+      expect(r.status).toBe("related");
+      expect(r.message).toMatch(/version "1".*was not found.*check that it is the one you need/);
+    }
+    expect((await rest("secid:control/140")).status).toBe("found");
+  });
+});

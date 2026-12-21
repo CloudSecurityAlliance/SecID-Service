@@ -63,7 +63,7 @@ export function resolve(
 
   // Has name but no namespace → cross-source search across type
   if (!parsed.namespace && parsed.name) {
-    return typeScopedSearch(query, parsed, typeRegistry);
+    return searchWithVersion(parsed, (p) => typeScopedSearch(query, p, typeRegistry));
   }
 
   const ns = Object.hasOwn(typeRegistry, parsed.namespace!)
@@ -195,6 +195,10 @@ function resolveWithName(
   // Find matching top-level match_node by name
   const matchedNode = findMatchingNode(ns.match_nodes, parsed.name!);
 
+  if (!matchedNode && parsed.version) {
+    return searchWithVersion(parsed, (p) => resolveWithName(query, p, ns, typeRegistry));
+  }
+
   if (!matchedNode) {
     const identifier = parsed.name! + (parsed.subpath ? `${parsed.subpath}` : "");
     // Name didn't match any match_node — try cross-source within this namespace
@@ -271,6 +275,30 @@ function resolveWithName(
 
   // Has subpath → resolve against children (Level 4)
   return resolveSubpath(query, parsed, matchedNode, ns);
+}
+
+/**
+ * Search for a term that was parsed as `name@version` without naming a source.
+ *
+ * An item can carry its version in its identifier (`800-53@rev5`), so the whole
+ * term is tried first. Otherwise the item is searched for without the version,
+ * and a hit is only `related`: still useful, but the caller has to check that it
+ * is the version they need.
+ */
+function searchWithVersion(
+  parsed: ParsedSecID,
+  search: (parsed: ParsedSecID) => ResolveResponse
+): ResolveResponse {
+  if (!parsed.version) return search(parsed);
+
+  const isHit = (r: ResolveResponse) => r.status === "found" || r.status === "corrected";
+  const whole = search({ ...parsed, name: `${parsed.name}@${parsed.version}`, version: null });
+  if (isHit(whole)) return whole;
+
+  const r = search({ ...parsed, version: null });
+  if (!isHit(r)) return r;
+  const note = `You asked for version "${parsed.version}" of "${parsed.name}", which was not found. These results are for "${parsed.name}" without a version and may be a different version: check that it is the one you need before relying on it.`;
+  return { ...r, status: "related", message: r.message ? `${note} ${r.message}` : note };
 }
 
 // ── Version Checking ──

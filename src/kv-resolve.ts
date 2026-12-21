@@ -164,7 +164,11 @@ export async function resolveFromKV(
   if (!parsed.namespace && parsed.name) {
     // Cross-source search. Resolve against candidate namespaces from the
     // indexes only — never by fetching every namespace of the type.
-    namespacesToFetch = await crossSourceCandidates(ctx, type, parsed.name, typeIndex);
+    // An item can carry its version in its identifier (`800-53@rev5`), and the
+    // resolver tries that first, so both forms supply candidates.
+    const terms = parsed.version ? [`${parsed.name}@${parsed.version}`, parsed.name] : [parsed.name];
+    const candidates = await Promise.all(terms.map((t) => crossSourceCandidates(ctx, type, t, typeIndex)));
+    namespacesToFetch = [...new Set(candidates.flat())];
     if (namespacesToFetch.length === 0) {
       return {
         secid_query: input,
