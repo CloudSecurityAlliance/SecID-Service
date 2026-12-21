@@ -96,8 +96,8 @@ grammars, which bounds what they can say, but they are still data.
 - Numeric version labels: dotted numbers with an optional leading `v`, optionally followed by one
   release token with digits: `R`, `RC`, `rev`, `alpha`, `beta`, `a` or `b` (`1.1.1`, `2021-2025`,
   `V1R7`, `3.1-RC1`). No other letters, so `1-RUN` and `0BEY` move.
-- The result's own `secid` as the resolver built it, with no whitespace except in an item that is one word and a
-  number (`GOVERN 1.1`).
+- The result's own `secid` as the resolver built it, with no whitespace except in an item of NIST's AI RMF
+  (`GOVERN 1.1`; the four function names are listed).
 
 **What moves into `registry_text_untrusted`: everything else, at any depth.** That includes names,
 descriptions and notes, examples, version labels with words, namespace names, patterns, schema

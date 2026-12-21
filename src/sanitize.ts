@@ -300,10 +300,11 @@ const URL_RE = re(`[Hh][Tt][Tt][Pp][Ss]?://${HOST}(?::[0-9]{1,5})?(?:[/?#]${URL_
 // short number, as in NIST's 3.1.1[a] and A.03.01.01.ODP[01]. After such a
 // bracket, "(" would make a Markdown link, so there only one letter or a short
 // number in parentheses can follow, as in AC-3(3)[6](a). No whitespace, but for
-// an item that is one word and a number, as in NIST's GOVERN 1.1 (NUMBERED_RE).
+// the items of NIST's AI RMF, such as GOVERN 1.1 (NUMBERED_RE). Its four function
+// names are listed, because any word would let "Ignore 1" through.
 const SECID_PATH_RE = re(`(?:[A-Za-z0-9()+,\\-./_~]|${NON_ASCII_NON_WS})+`);
 const SECID_PART_RE = re(`(?:[A-Za-z0-9#&()./:@_\\-]|\\[(?:[a-z]|[0-9]{1,3})\\](?!\\((?!(?:[a-z]|[0-9]{1,3})\\)))|${NON_ASCII_NON_WS})+`);
-const NUMBERED_RE = re("[A-Z][A-Za-z]{1,9} [0-9]{1,2}(?:\\.[0-9]{1,2})?");
+const NUMBERED_RE = re("(?:GOVERN|MAP|MEASURE|MANAGE|Govern|Map|Measure|Manage) [0-9]{1,2}(?:\\.[0-9]{1,2})?");
 
 export const SECID_TYPES_FOR_SANITIZER = [
   "advisory", "weakness", "ttp", "control", "capability", "methodology", "disclosure", "regulation", "entity", "reference",
