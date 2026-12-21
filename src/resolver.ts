@@ -292,13 +292,19 @@ function searchSourceVersion(
   parsed: ParsedSecID,
   typeRegistry: Record<string, RegistryNamespace>
 ): ResolveResponse[] {
-  if (!parsed.version || parsed.subpath) return [];
+  if (!parsed.version) return [];
   const responses: ResolveResponse[] = [];
   for (const [namespace, ns] of Object.entries(typeRegistry)) {
     const node = ns.match_nodes.find((n) => nodeMatches(n, parsed.name!, false));
     if (!node) continue;
     if (!node.data.versions_available?.length && !versionChildren(node).length) continue;
-    responses.push(resolveWithName(query, { ...parsed, namespace }, ns, typeRegistry));
+    const r = resolveWithName(query, { ...parsed, namespace }, ns, typeRegistry);
+    // A source description does not go through the qualifier filters itself.
+    const isHit = r.results.length > 0 && (r.status === "found" || r.status === "corrected");
+    const kept = isHit ? applyQualifierFilters(r.results, parsed.qualifiers) : r.results;
+    responses.push(
+      kept === null ? qualifierNotFoundResponse(query, r.results, parsed.qualifiers!) : { ...r, results: kept }
+    );
   }
   return responses;
 }
@@ -323,11 +329,11 @@ function searchWithVersion(
   const term = { ...parsed, name: `${parsed.name}@${parsed.version}`, version: null };
   const whole = search(term);
   const hits = [whole, ...sources].filter(isHit);
-  if (hits.length > 0) return mergeHits(hits);
+  if (hits.length > 0) return mergeResponses(hits);
   // The version exists and only the qualifiers exclude it: keep that answer
   // instead of saying the version was not found.
   if (parsed.qualifiers && isHit(search({ ...term, qualifiers: null }))) return whole;
-  if (sources.length > 0) return sources[0];
+  if (sources.length > 0) return mergeResponses(sources);
 
   const r = search({ ...parsed, version: null });
   if (!isHit(r)) return r;
@@ -335,16 +341,17 @@ function searchWithVersion(
   return { ...r, status: "related", message: r.message ? `${note} ${r.message}` : note };
 }
 
-/** One answer from several: a single one is kept as it is, with its status and message. */
-function mergeHits(hits: ResolveResponse[]): ResolveResponse {
-  if (hits.length === 1) return hits[0];
-  const message = hits.map((r) => r.message).filter(Boolean).join(" ");
-  return {
-    ...hits[0],
-    status: hits.some((r) => r.status === "found") ? "found" : "corrected",
-    results: hits.flatMap((r) => r.results),
-    ...(message ? { message } : {}),
-  };
+/** One answer from several, with the best status. A single one is kept exactly as it is. */
+function mergeResponses(responses: ResolveResponse[]): ResolveResponse {
+  if (responses.length === 1) return responses[0];
+  const status = (["found", "corrected", "related"] as const).find((s) => responses.some((r) => r.status === s));
+  const message = [...new Set(responses.map((r) => r.message).filter(Boolean))].join(" ");
+  return response(
+    responses[0].secid_query,
+    status ?? responses[0].status,
+    responses.flatMap((r) => r.results),
+    message || undefined
+  );
 }
 
 // ── Version Checking ──

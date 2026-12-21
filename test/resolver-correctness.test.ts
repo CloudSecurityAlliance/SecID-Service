@@ -636,6 +636,35 @@ describe("a search with a version and no source", () => {
     expect(r.message).toContain("2021");
   });
 
+  it("an item of a source version is found without the namespace", async () => {
+    const r = await rest("secid:weakness/top10@2021%23A01");
+    const named = await rest("secid:weakness/owasp.org/top10@2021%23A01");
+    expect(named.status).toBe("found");
+    expect(r.status).toBe("found");
+    expect(r.results).toEqual(named.results);
+  });
+
+  it("qualifiers apply to a source version", async () => {
+    const r = await rest("secid:weakness/top10@2021?content_type=application/x-none".replace("?", "%3F"));
+    expect(["found", "corrected"]).not.toContain(r.status);
+  });
+
+  it("an unknown version lists every source of that name", () => {
+    const source = (version: string) =>
+      fakeNamespace([
+        {
+          patterns: ["(?i)^strategy$"], description: "Strategy", weight: 100,
+          data: { versions_available: [{ version }] }, children: [],
+        },
+      ] as unknown as RegistryNamespace["match_nodes"]);
+    const reg = { reference: { "a.example": source("2020"), "b.example": source("2022") } } as unknown as Registry;
+    const r = resolve(parseSecID("secid:reference/strategy@1999", reg), reg);
+    expect(r.status).toBe("related");
+    expect(secids(r).map((s) => s.split("/")[1])).toEqual(expect.arrayContaining(["a.example", "b.example"]));
+    expect(r.message).toContain("2020");
+    expect(r.message).toContain("2022");
+  });
+
   it("another spelling of a source version stays corrected", async () => {
     const named = await rest("secid:control/nist.gov/800-53@REV5");
     const r = await rest("secid:control/800-53@REV5");
