@@ -69,7 +69,7 @@ const S = (check: (x: string) => boolean): Validator => (v) => typeof v === "str
 const V = {
   resultSecid: S(resultSecid),
   url: S((x) => x.length <= 2048 && URL_RE.test(x)),
-  version: S((x) => x.length <= 32 && /^(?:(?:(?:rev|ver|e)[0-9]{1,4}|rev[a-z])(?:-[if0-9]?(?:p|pr|w)d(?:-[0-9])?)?|(?:[0-9]{1,4}-)?[if0-9]?(?:p|pr|w)d(?:-[0-9])?|[vV]?[0-9]{1,8}(?:[._-][0-9]{1,8}){0,5}(?:R[0-9]{1,4}|[._-]?(?:RC|rc|rev|alpha|beta|a|b)[0-9]{1,4})?)$/.test(x)),
+  version: S((x) => x.length <= 32 && /^(?:(?:(?:rev|ver|e)[0-9]{1,4}|rev[a-z])(?:-[if0-9]?(?:p|pr|w)d(?:-[0-9])?)?|(?:[0-9]{1,4}(?:\.[0-9]{1,4}){0,2}-)?[if0-9]?(?:p|pr|w)d(?:-[0-9])?|[vV]?[0-9]{1,8}(?:[._-][0-9]{1,8}){0,5}(?:R[0-9]{1,4}|[._-]?(?:RC|rc|rev|alpha|beta|a|b)[0-9]{1,4})?)$/.test(x)),
   date: S((x) => /^[0-9]{4}(?:-[0-9]{2}(?:-[0-9]{2})?)?$/.test(x)),
   mime: S((x) => /^(?:application|audio|font|image|message|model|multipart|text|video)\/[a-z0-9][a-z0-9.+-]{0,62}$/.test(x)),
   lang: S((x) => /^[a-z]{2,3}$/.test(x)),
