@@ -935,7 +935,7 @@ function currentVersion(node: MatchNode): VersionInfo | null {
 
 /**
  * Say which version of its source an item comes from: the version asked for, or
- * without one, the newest version whose own copy of the item is what was returned
+ * without one, the version whose own copy of the item is what was returned
  * (800-171#3.1.1 is in Rev. 2 only). Only for sources with a tree per version;
  * elsewhere the registry does not say which items a version has.
  *
@@ -952,6 +952,7 @@ function labelSourceVersion(
   const branches = versionChildren(node);
   if (branches.length === 0) return;
   const entries = node.data.versions_available ?? [];
+  const current = currentVersion(node);
   const branchOf = (v: string) => branches.find((b) => matchesAnyPattern(b.patterns, v));
   let own: VersionInfo | undefined;
   if (version) {
@@ -967,13 +968,16 @@ function labelSourceVersion(
     // versions, and this runs for every lookup without one. A live page that is
     // not a version's own (CWE's definitions) belongs to no version, so gets no label.
     const having = branches.filter((b) => b.children?.some((c) => tableUrl(c, item) === res.url));
-    if (having.length > 0) own = entries.find((e) => having.some((b) => matchesAnyPattern(b.patterns, e.version)));
+    if (having.length > 0) {
+      const found = entries.filter((e) => having.some((b) => matchesAnyPattern(b.patterns, e.version)));
+      // Versions can share a page, and the registry does not promise an order.
+      own = found.length === 1 ? found[0] : found.find((e) => e === current);
+    }
   }
   if (!own) return;
   res.version = own.version;
   if (own.status) res.version_status = own.status;
   if (own.release_date) res.release_date = own.release_date;
-  const current = currentVersion(node);
   if (current) res.is_latest = own === current;
 }
 

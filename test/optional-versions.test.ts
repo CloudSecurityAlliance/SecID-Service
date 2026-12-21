@@ -155,6 +155,18 @@ describe("the version of its source an item comes from (#89)", () => {
   it("works for a source that requires a version", () => {
     expect(ask("test.example/req@rev2#same", make(["current", "withdrawn"], true)).results[0]).toMatchObject(rev2);
   });
+  it("does not depend on the order of the versions when they share a page", () => {
+    const shared = (statuses: string[]) => {
+      const reg = make(statuses);
+      const node = reg.control["test.example"].match_nodes[0];
+      node.data.versions_available!.reverse();
+      for (const b of node.children!.slice(2)) b.children![0].data.lookup_table!.same = "https://test.example/rev3/same";
+      return ask("test.example/req#same", reg);
+    };
+    expect(shared(["current", "withdrawn"]).results[0]).toMatchObject(rev3);
+    expect(shared(["current", "withdrawn"]).message).toBeUndefined();
+    expect(shared(["superseded", "withdrawn"]).results[0]).not.toHaveProperty("version");
+  });
   it("does not label a live page that belongs to no version", () => {
     const r = local(`${scoped}#CWE-79`);
     expect(r.results[0]).not.toHaveProperty("version");
