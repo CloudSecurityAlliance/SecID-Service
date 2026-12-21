@@ -311,7 +311,7 @@ export interface ResolutionResult {
   schema?: string;       // SecID reference to data schema
   parsing_instructions?: string; // SecID reference to parsing instruction doc
   auth?: string;         // Free-text auth description
-  // Which edition this is, for documents whose editions the registry lists
+  // Which edition of a document this is, or which version of its source an item comes from
   version?: string;
   version_status?: string; // "current", "withdrawn", "draft", ...
   release_date?: string;

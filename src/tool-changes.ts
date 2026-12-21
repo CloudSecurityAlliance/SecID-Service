@@ -93,6 +93,20 @@ const RFC3339_OR_ISO_DATE_RE =
  */
 export const TOOL_CHANGE_LOG: readonly ToolChangeEntry[] = [
   {
+    timestamp: "2026-12-21T15:30:00Z",
+    tool: "resolve",
+    change_type: "updated",
+    summary:
+      "Items of a source with a tree per version now say which version they come from (version, version_status, release_date, is_latest), with a message when it is not the latest. A version written in another case is corrected. SecIDs with a bracketed letter or number, such as 3.1.1[a], stay in place instead of moving under registry_text_untrusted (#89).",
+  },
+  {
+    timestamp: "2026-12-21T15:30:00Z",
+    tool: "lookup",
+    change_type: "updated",
+    summary:
+      "Items of a source with a tree per version now say which version they come from (version, version_status, release_date, is_latest), with a message when it is not the latest. A version written in another case is corrected. SecIDs with a bracketed letter or number, such as 3.1.1[a], stay in place instead of moving under registry_text_untrusted (#89).",
+  },
+  {
     timestamp: "2026-12-21T14:30:00Z",
     tool: "resolve",
     change_type: "updated",

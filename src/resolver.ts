@@ -11,6 +11,7 @@ import type {
   LookupTableEntry,
   ItemVersion,
   ItemVersionInfo,
+  VersionInfo,
   ResultEntry,
 } from "./types";
 import { SECID_TYPES } from "./types";
@@ -576,6 +577,10 @@ function resolveVersionMismatch(
     if (!versionChildren(node).length) return null; // nothing to check against
     const known = versionChildren(node).some((c) => matchesAnyPattern(c.patterns, version));
     if (known) return null;
+    const other = listed.find((v) => v.toLowerCase() === version.toLowerCase());
+    if (other && versionChildren(node).some((c) => matchesAnyPattern(c.patterns, other))) {
+      return asCorrected(resolveWithName(query, { ...parsed, version: other }, ns, typeRegistry));
+    }
     return parsed.subpath ? versionNotFound(query, parsed, node) : versionRequiredMiss(query, parsed, node);
   }
 
@@ -703,7 +708,7 @@ function resolveSubpath(
       }
       return qualifierNotFoundResponse(query, results, parsed.qualifiers!);
     }
-    return response(query, "found", filtered);
+    return response(query, "found", filtered, olderVersionNote(filtered, parsed, node));
   }
 
   // Check if subpath matched but lang was unavailable (results empty due to lang skip)
@@ -805,7 +810,7 @@ function resolveVersioned(
       }
       return qualifierNotFoundResponse(query, results, parsed.qualifiers!);
     }
-    return response(query, "found", filtered);
+    return response(query, "found", filtered, olderVersionNote(filtered, parsed, node));
   }
 
   // Check if subpath matched but lang was unavailable
@@ -873,6 +878,7 @@ function matchChildrenAndResolve(
         if (!qualifiers?.lang) res.weight += 1;
       }
 
+      labelSourceVersion(slugNode, res, subpath, parsed.version);
       results.push(...withEditions(child, res, subpath));
     } else if (child.data.lookup_table) {
       // Child has a lookup_table (and no fallback url template), and subpath was
@@ -912,6 +918,81 @@ function matchChildrenAndResolve(
   return results;
 }
 
+// ── Version of the Source an Item Comes From ──
+
+/** An item's own entry in a node's lookup_table. */
+function tableUrl(node: MatchNode, id: string): string | undefined {
+  const table = node.data?.lookup_table;
+  const entry = table && Object.hasOwn(table, id) ? table[id] : undefined;
+  return typeof entry === "string" ? entry : entry?.url;
+}
+
+/** The one version a source calls current. Null when it names none, or several. */
+function currentVersion(node: MatchNode): VersionInfo | null {
+  const current = (node.data.versions_available ?? []).filter((v) => v.status === "current");
+  return current.length === 1 ? current[0] : null;
+}
+
+/**
+ * Say which version of its source an item comes from: the version asked for, or
+ * without one, the version whose own copy of the item is what was returned
+ * (800-171#3.1.1 is in Rev. 2 only). Only for sources with a tree per version;
+ * elsewhere the registry does not say which items a version has.
+ *
+ * Unlike for editions of a document, the latest version's item is not added to the
+ * answer: publishers reuse ids for other items (CSA's AICM 1.1 did), so the
+ * same id in another version is not known to be the same item.
+ */
+function labelSourceVersion(
+  node: MatchNode,
+  res: ResolutionResult,
+  item: string,
+  version: string | null | undefined
+): void {
+  const branches = versionChildren(node);
+  if (branches.length === 0) return;
+  const entries = node.data.versions_available ?? [];
+  const current = currentVersion(node);
+  const branchOf = (v: string) => branches.find((b) => matchesAnyPattern(b.patterns, v));
+  let own: VersionInfo | undefined;
+  if (version) {
+    own = entries.find((e) => e.version === version);
+    if (!own) {
+      // Another label for a version: the one entry that shares its branch.
+      const branch = branchOf(version);
+      const same = branch ? entries.filter((e) => branchOf(e.version) === branch) : [];
+      if (same.length === 1) own = same[0];
+    }
+  } else {
+    // Only by lookup_table, which needs no pattern: a source can have dozens of
+    // versions, and this runs for every lookup without one. A live page that is
+    // not a version's own (CWE's definitions) belongs to no version, so gets no label.
+    const having = branches.filter((b) => b.children?.some((c) => tableUrl(c, item) === res.url));
+    if (having.length > 0) {
+      const found = entries.filter((e) => having.some((b) => matchesAnyPattern(b.patterns, e.version)));
+      // Versions can share a page, and the registry does not promise an order.
+      own = found.length === 1 ? found[0] : found.find((e) => e === current);
+    }
+  }
+  if (!own) return;
+  res.version = own.version;
+  if (own.status) res.version_status = own.status;
+  if (own.release_date) res.release_date = own.release_date;
+  if (current) res.is_latest = own === current;
+}
+
+/** In words, for a named source: the item is not from the latest version. */
+function olderVersionNote(results: ResultEntry[], parsed: ParsedSecID, node: MatchNode): string | undefined {
+  const current = currentVersion(node);
+  const older = results.find((r) => (r as ResolutionResult).is_latest === false && !(r as ResolutionResult).versions_available) as
+    | ResolutionResult
+    | undefined;
+  if (!current || !older || versionChildren(node).length === 0) return undefined;
+  const source = `secid:${parsed.type}/${parsed.namespace}/${extractNameSlug(node, parsed.name ?? undefined)}`;
+  const status = older.version_status ? ` (${older.version_status})` : "";
+  return `${older.secid} is from version ${older.version}${status}. The latest version is ${current.version} (${source}@${current.version}), where the same id can be missing or mean something else.`;
+}
+
 // ── Editions of an Item ──
 
 /** The answer is about another version, or may be: the caller has to check it. */
@@ -943,11 +1024,7 @@ export const EDITION_ID_RE =
  * starts with a freshly parsed namespace, so there is nothing to cache.
  */
 function editionsOf(child: MatchNode, url: string, item: string): Edition[] | null {
-  const table = child.data.lookup_table ?? {};
-  const urlOf = (id: string) => {
-    const entry = Object.hasOwn(table, id) ? table[id] : undefined;
-    return typeof entry === "string" ? entry : entry?.url;
-  };
+  const urlOf = (id: string) => tableUrl(child, id);
   const found = Object.entries(child.data.item_versions ?? {}).filter(([, list]) => list.some((e) => urlOf(e.id) === url));
   if (found.length === 0) return null;
   // Two documents can share a page: 800-73-5 is in parts, and its first part is 800-73pt1-5. Then the name
@@ -1337,6 +1414,7 @@ function namespaceScopedSearch(
           res.lang = langCode;
           if (!parsed.qualifiers?.lang) res.weight += 1;
         }
+        labelSourceVersion(node, res, identifier, null);
         results.push(...withEditions(child, res, identifier));
       } else {
         results.push({
@@ -1446,6 +1524,7 @@ function typeScopedSearch(
           if (child.data.lang) {
             res.lang = parsed.qualifiers?.lang ?? child.data.lang.default;
           }
+          labelSourceVersion(node, res, identifier, null);
           results.push(...withEditions(child, res, identifier));
         } else {
           // Same shape as matchChildrenAndResolve: the note often carries the
