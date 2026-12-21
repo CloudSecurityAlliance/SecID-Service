@@ -328,17 +328,27 @@ function searchWithVersion(
   const isHit = (r: ResolveResponse) => r.status === "found" || r.status === "corrected";
   const term = { ...parsed, name: `${parsed.name}@${parsed.version}`, version: null };
   const whole = search(term);
-  const hits = [whole, ...sources].filter(isHit);
+  // The search matches items only, not what follows "#", so with a subpath an
+  // item is never the exact answer. A source resolves its own subpath.
+  const hits = [...(parsed.subpath ? [] : [whole]), ...sources].filter(isHit);
   if (hits.length > 0) return mergeResponses(hits);
   // The version exists and only the qualifiers exclude it: keep that answer
   // instead of saying the version was not found.
   if (parsed.qualifiers && isHit(search({ ...term, qualifiers: null }))) return whole;
   if (sources.length > 0) return mergeResponses(sources);
 
+  const related = (r: ResolveResponse, note: string): ResolveResponse => ({
+    ...r,
+    status: "related",
+    message: r.message ? `${note} ${r.message}` : note,
+  });
+  if (isHit(whole)) {
+    return related(whole, `"${parsed.subpath}" was not looked up inside "${term.name}": these results are for "${term.name}" as a whole.`);
+  }
   const r = search({ ...parsed, version: null });
   if (!isHit(r)) return r;
   const note = `You asked for version "${parsed.version}" of "${parsed.name}", which was not found. These results are for "${parsed.name}" without a version and may be a different version: check that it is the one you need before relying on it.`;
-  return { ...r, status: "related", message: r.message ? `${note} ${r.message}` : note };
+  return related(r, note);
 }
 
 /** One answer from several, with the best status. A single one is kept exactly as it is. */

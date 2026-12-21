@@ -622,6 +622,46 @@ describe("a search with a version and no source", () => {
     expect(keys.filter((k) => k === "secid:*")).toHaveLength(1);
   });
 
+  it("a versioned item with a subpath is not reported as found", () => {
+    const r = run("secid:reference/900-1@rev1#nonsense");
+    expect(r.status).toBe("related");
+    expect(r.message).toContain('"nonsense" was not looked up');
+    expect(secids(r)).toEqual(["secid:reference/test.example/sp#900-1@rev1"]);
+  });
+
+  it("a source with the version is a candidate even when an item elsewhere matches the name", async () => {
+    // In the real registry FIPS and SP items match many bare numbers, so use a
+    // small registry in KV: one namespace has the item, the other the source.
+    const ns = (namespace: string, node: unknown) => ({
+      ...fakeNamespace([node] as unknown as RegistryNamespace["match_nodes"]), namespace,
+    });
+    const data: Record<string, unknown> = {
+      "secid:reference": {
+        type: "reference", description: "", namespace_count: 2,
+        namespaces: [{ namespace: "a.example" }, { namespace: "b.example" }],
+        child_index: [{ namespace: "a.example", name_slug: "sp", patterns: ["^900-1$"], open: false }],
+      },
+      "secid:*": {
+        child_index: [
+          { type: "reference", namespace: "b.example", name_slug: "900-1", level: "source", patterns: ["(?i)^900-1$"], open: false },
+        ],
+        name_index: [],
+      },
+      "secid:reference/a.example": ns("a.example", {
+        patterns: ["(?i)^sp$"], description: "Series", weight: 100, data: {},
+        children: [{ patterns: ["^900-1$"], description: "Item", weight: 100, data: { url: link("{id}") } }],
+      }),
+      "secid:reference/b.example": ns("b.example", {
+        patterns: ["(?i)^900-1$"], description: "Source", weight: 100,
+        data: { versions_available: [{ version: "7" }] }, children: [],
+      }),
+    };
+    const kv = { get: async (k: string) => data[k] ?? null } as unknown as KVNamespace;
+    const r = await resolveFromKV(kv, "secid:reference/900-1@7");
+    expect(r.status).toBe("found");
+    expect(secids(r)).toEqual(["secid:reference/b.example/900-1@7"]);
+  });
+
   it("a source name with one of its versions is found", async () => {
     for (const q of ["secid:weakness/top10@2021", "secid:control/ccm@4.0"]) {
       const r = await rest(q);

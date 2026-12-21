@@ -167,7 +167,7 @@ export async function resolveFromKV(
     // An item can carry its version in its identifier (`800-53@rev5`), and the
     // resolver tries that first, so both forms supply candidates.
     const terms = parsed.version ? [`${parsed.name}@${parsed.version}`, parsed.name] : [parsed.name];
-    const candidates = await Promise.all(terms.map((t) => crossSourceCandidates(ctx, type, t, typeIndex)));
+    const candidates = await Promise.all(terms.map((t) => crossSourceCandidates(ctx, type, t, typeIndex, !!parsed.version)));
     namespacesToFetch = [...new Set(candidates.flat())];
     if (namespacesToFetch.length === 0) {
       return {
@@ -382,6 +382,9 @@ function determineNamespaces(
  * source-level patterns are skipped, mirroring nodeMatches() for an unscoped
  * search (no registry source node pairs an open pattern with known_values).
  *
+ * With `alwaysIncludeSources` the precedence is off: in `name@version` the version
+ * may belong to a source of that name, even where an item elsewhere matches it.
+ *
  * An empty result means not_found without touching namespace data. If the
  * global index is missing (an older deploy), that is also the answer: failing
  * closed to not_found is better than reopening the full scan.
@@ -390,18 +393,19 @@ async function crossSourceCandidates(
   ctx: RegistryContext,
   type: SecIDType,
   name: string,
-  typeIndex: TypeIndex
+  typeIndex: TypeIndex,
+  alwaysIncludeSources = false
 ): Promise<string[]> {
   const tight = typeIndex.child_index.filter((e) => !(e.open ?? isOpenPattern(e.patterns)));
   const open = typeIndex.child_index.filter((e) => e.open ?? isOpenPattern(e.patterns));
   const tightMatches = findMatchingNamespaces(name, tight);
-  if (tightMatches.length > 0) return tightMatches;
+  if (tightMatches.length > 0 && !alwaysIncludeSources) return tightMatches;
 
   // An open child pattern matches almost any term, so it is a candidate (its
   // known_values may still contain the term) but it is no evidence that the
   // term is an item identifier. Letting it pre-empt the source and identity
   // candidates is what made `secid:reference/arxiv` miss arxiv.org.
-  const matched = new Set<string>(findMatchingNamespaces(name, open));
+  const matched = new Set<string>([...tightMatches, ...findMatchingNamespaces(name, open)]);
 
   const globalIndex = await ctx.getGlobalIndex();
   if (!globalIndex) return [...matched];
