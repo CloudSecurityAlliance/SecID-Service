@@ -52,7 +52,8 @@ function resultSecid(s: string): boolean {
   if (!TYPES.has(type)) return false;
   const p = segments.join("/");
   if (segments.length > 0 && (Array.from(p).length > 192 || !full(`(?:[A-Za-z0-9()+,\\-./_~]|${NON_ASCII})+`).test(p))) return false;
-  const part = full(`(?:[A-Za-z0-9#&()./:@_\\-]|${NON_ASCII})+`);
+  // Brackets: one lower-case letter or up to three digits (3.1.1[a], ODP[01]), and no Markdown link.
+  const part = full(`(?:[A-Za-z0-9#&()./:@_\\-]|\\[[a-z]\\](?!\\()|\\[[0-9]{1,3}\\](?!\\()|${NON_ASCII})+`);
   for (const x of [version.join("@"), item.join("#")]) {
     if (x !== "" && (Array.from(x).length > 128 || !part.test(x))) return false;
   }

@@ -296,9 +296,11 @@ const VERSION_RE = re(
 const HOST = "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*";
 const URL_REST = `(?:[A-Za-z0-9\\-._~:/?#\\[\\]@!$&'()*+,;=%]|${NON_ASCII_NON_WS}|\\{[A-Za-z_][A-Za-z0-9_]{0,31}\\})*`;
 const URL_RE = re(`[Hh][Tt][Tt][Pp][Ss]?://${HOST}(?::[0-9]{1,5})?(?:[/?#]${URL_REST})?`);
-// The parts of a resolver-built SecID. No whitespace anywhere.
+// The parts of a resolver-built SecID. No whitespace anywhere. Brackets only
+// around one letter or a short number, as in NIST's 3.1.1[a] and
+// A.03.01.01.ODP[01], and never before "(", which would make a Markdown link.
 const SECID_PATH_RE = re(`(?:[A-Za-z0-9()+,\\-./_~]|${NON_ASCII_NON_WS})+`);
-const SECID_PART_RE = re(`(?:[A-Za-z0-9#&()./:@_\\-]|${NON_ASCII_NON_WS})+`);
+const SECID_PART_RE = re(`(?:[A-Za-z0-9#&()./:@_\\-]|\\[(?:[a-z]|[0-9]{1,3})\\](?!\\()|${NON_ASCII_NON_WS})+`);
 
 export const SECID_TYPES_FOR_SANITIZER = [
   "advisory", "weakness", "ttp", "control", "capability", "methodology", "disclosure", "regulation", "entity", "reference",

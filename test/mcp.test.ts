@@ -432,7 +432,7 @@ describe("MCP end-to-end flow", () => {
     expect(buildText).toContain("Implementation Checklist");
     // Anti-drift digest synced byte-for-byte with SecID-Client-SDK/skills/build-a-client/BUILD-A-CLIENT.md (SecID-Client-SDK#12)
     expect(await sha256Hex(buildText)).toBe(
-      "f974856b1f72d1efa46969fd07836fa5943f1ef9855784ac7054378977bd3a6d"
+      "a0e9f5a05df76b071a4181954c44e9c5b885e07ff42339e6f81f3993f0a49341"
     );
 
     // Read prompt template
@@ -480,26 +480,28 @@ describe("MCP end-to-end flow", () => {
     expect(fullResp.result?.isError ?? false).toBe(false);
     const fullData = JSON.parse(fullResp.result!.content[0].text);
     expect(fullData.toolset_hash).toMatch(/^sha256:[0-9a-f]{64}$/);
-    expect(fullData.last_changed).toBe("2026-12-21T14:30:00Z");
+    expect(fullData.last_changed).toBe("2026-12-21T15:30:00Z");
     expect(fullData.since).toBeNull();
     expect(Object.keys(fullData.tools).sort()).toEqual(
       ["describe", "describe_changes", "lookup", "resolve", "submit_feedback"]
     );
     expect(fullData.changes.length).toBeGreaterThanOrEqual(5);
 
-    // 2. Filtered since 2026-11-04T00:00:00Z (returns only the 2026-11-14 entries, #67)
+    // 2. Filtered since 2026-11-04T00:00:00Z (returns the entries of 2026-11-14 and later)
     const { body: sinceBody } = await mcpCallTool("describe_changes", {
       since: "2026-11-04T00:00:00Z",
     });
     const sinceResp = sinceBody as { result?: { content: Array<{ text: string }>; isError?: boolean } };
     const sinceData = JSON.parse(sinceResp.result!.content[0].text);
     expect(sinceData.since).toBe("2026-11-04T00:00:00Z");
-    expect(sinceData.changes.length).toBe(7);
+    expect(sinceData.changes.length).toBe(9);
     expect(sinceData.changes.map((c: { tool: string }) => c.tool).sort()).toEqual([
       "describe",
       "describe_changes",
       "lookup",
       "lookup",
+      "lookup",
+      "resolve",
       "resolve",
       "resolve",
       "submit_feedback",
@@ -507,7 +509,7 @@ describe("MCP end-to-end flow", () => {
 
     // 3. Filtered at or after last_changed (returns empty changes array)
     const { body: upToDateBody } = await mcpCallTool("describe_changes", {
-      since: "2026-12-21T14:30:00Z",
+      since: "2026-12-21T15:30:00Z",
     });
     const upToDateResp = upToDateBody as { result?: { content: Array<{ text: string }> } };
     const upToDateData = JSON.parse(upToDateResp.result!.content[0].text);

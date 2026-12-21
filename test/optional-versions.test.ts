@@ -112,3 +112,62 @@ describe("optional release branches", () => {
     expect(urls(local(`${scoped}#8.0`))).toEqual(["https://test.example/schema/8.0"]);
   });
 });
+
+describe("the version of its source an item comes from (#89)", () => {
+  const branch = (v: string, ids: string[]): MatchNode => ({
+    patterns: [`^${v}$`], description: v, weight: 100, data: { type: "version", urls: [] },
+    children: [{ patterns: [`^(?:${ids.join("|")})$`], description: "Item", weight: 100,
+      data: { lookup_table: Object.fromEntries(ids.map((i) => [i, `https://test.example/${v}/${i}`])) } }],
+  });
+  const make = (statuses: string[], required = false): Registry => ({ control: { "test.example": { ...ns, type: "control",
+    match_nodes: [{ patterns: ["(?i)^req$"], description: "Requirements", weight: 100,
+      data: { version_required: required, versions_available: ["rev3", "rev2"].map((version, i) => (
+        { version, status: statuses[i], release_date: `202${4 - i}-01-01` })) },
+      children: [
+        { patterns: ["^(?:new|same)$"], description: "Rev. 3", weight: 100, data: { lookup_table: {
+          new: "https://test.example/rev3/new", same: "https://test.example/rev3/same" } } },
+        { patterns: ["^old$"], description: "Rev. 2", weight: 100, data: { lookup_table: { old: "https://test.example/rev2/old" } } },
+        branch("rev3", ["new", "same"]), branch("rev2", ["old", "same"]),
+      ].slice(required ? 2 : 0) }] } } });
+  const ask = (q: string, reg = make(["current", "withdrawn"])) => resolve(parseSecID(`secid:control/${q}`, reg), reg);
+  const rev2 = { version: "rev2", version_status: "withdrawn", release_date: "2023-01-01", is_latest: false };
+  const rev3 = { version: "rev3", version_status: "current", release_date: "2024-01-01", is_latest: true };
+
+  it("labels an item with the version asked for, or the newest one that has it", () => {
+    for (const [q, label] of [["req@rev3#new", rev3], ["req#same", rev3], ["req@rev2#same", rev2], ["req#old", rev2]] as const) {
+      const r = ask(`test.example/${q}`);
+      expect(r.status, q).toBe("found");
+      expect(r.results, q).toHaveLength(1);
+      expect(r.results[0], q).toMatchObject(label);
+      expect(r.results[0], q).not.toHaveProperty("versions_available");
+    }
+  });
+  it("says in words that the version is not the latest, and only then", () => {
+    expect(ask("test.example/req#old").message).toBe(
+      "secid:control/test.example/req#old is from version rev2 (withdrawn). The latest version is rev3 (secid:control/test.example/req@rev3), where the same id can be missing or mean something else.");
+    expect(ask("test.example/req@rev2#same").message).toContain("is from version rev2");
+    expect(ask("test.example/req#same").message).toBeUndefined();
+  });
+  it("labels results of a search too", () => {
+    expect(ask("old").results[0]).toMatchObject(rev2);
+    expect(ask("test.example/new").results[0]).toMatchObject(rev3);
+  });
+  it("works for a source that requires a version", () => {
+    expect(ask("test.example/req@rev2#same", make(["current", "withdrawn"], true)).results[0]).toMatchObject(rev2);
+  });
+  it("does not guess which version is the latest", () => {
+    for (const s of [["current", "current"], ["superseded", "withdrawn"]]) {
+      const r = ask("test.example/req@rev2#same", make(s));
+      expect(r.results[0]).toMatchObject({ version: "rev2" });
+      expect(r.results[0]).not.toHaveProperty("is_latest");
+      expect(r.message).toBeUndefined();
+    }
+  });
+  it("corrects a version written in another case, without a message", () => {
+    const r = ask("test.example/req@REV2#same");
+    expect(r.status).toBe("corrected");
+    expect(r.results[0]).toMatchObject({ secid: "secid:control/test.example/req@rev2#same", ...rev2 });
+    expect(r.message).toBeUndefined();
+    expect(ask("test.example/req@rev9#same").status).toBe("not_found");
+  });
+});

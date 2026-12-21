@@ -239,6 +239,8 @@ Some items are documents with several editions (NIST SP 800-53 Rev. 4 and Rev. 5
 
 The edition asked for comes first. When it is not the latest (\`is_latest\` is false), the latest one follows with a lower weight and without its own \`versions_available\`. Tell the user that a newer edition exists. \`message\` says so too, except on \`corrected\`, so go by \`is_latest\`. An edition the registry does not know is answered as \`related\`, with the item without that version, usually its latest edition: check that it is the one needed. A status that starts with \`draft\` marks a draft, never a final publication.
 
+An item of a source that has versions (a requirement in SP 800-171 Rev. 2) carries \`version\`, \`version_status\`, \`release_date\` and \`is_latest\` too, for the version of the source it comes from. Here \`is_latest: false\` comes without \`versions_available\` and without a second result: publishers reuse ids, so the same id in the latest version can be missing or mean something else. Tell the user which version the answer is from.
+
 ## Query Depth
 
 The same endpoint handles different levels of specificity:
@@ -512,6 +514,8 @@ EDITIONS: For a document with several editions, a result says which one it is: v
 lists, newest first). The edition you asked for comes first. If it is not the latest, the latest follows with a lower
 weight. An edition that is not known gives status "related" with the latest one: CHECK that it is the one you
 need. A status that starts with "draft" is not a final publication.
+An item of a source with versions (a requirement in SP 800-171) says which version it comes from in the same fields. If
+is_latest is false, tell the user: the latest version can lack that id or use it for something else.
 
 CROSS-SOURCE SEARCH: Omit namespace to search all sources of that type.
   secid:advisory/CVE-2021-44228 → returns URLs from MITRE, NVD, Red Hat, etc.
