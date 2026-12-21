@@ -755,6 +755,9 @@ describe("editions of an item (#85)", () => {
     "900-1@rev2": page("900-1r2"), "900-1r2": page("900-1r2"), "900-1@rev4-ipd": page("900-1r4.ipd"),
     "900-2": page("900-2.2pd"), "900-2@2pd": page("900-2.2pd"), "900-2@ipd": page("900-2.ipd"),
     "900-3": page("900-3"),
+    // Rev. 1 of 900-7 was replaced by volumes: the bare number leads to the first
+    "900-7": page("900-7v1"), "SP 900-7": page("900-7v1"), "900-7v1": page("900-7v1"),
+    "900-7v1@ipd": page("900-7v1.ipd"), "900-7@rev1": page("900-7r1"),
     "900-5": page("900-5"), "900-5@ipd": page("900-5.ipd"), "900-6": page("900-6"),
     // 900-4-2 is in parts, so the number as a whole leads to its first part
     "900-4-2": page("900-4pt1-2"), "900-4pt1-2": page("900-4pt1-2"), "900-4-1": page("900-4-1"),
@@ -781,6 +784,8 @@ describe("editions of an item (#85)", () => {
                   { id: "900-2@ipd", version: "ipd", status: "draft-obsolete" },
                 ],
                 "900-5": [{ id: "900-5", status: "current" }, { id: "900-5@ipd", version: "ipd", status: "draft-obsolete" }],
+                "900-7v1": [{ id: "900-7v1", status: "current" }, { id: "900-7v1@ipd", version: "ipd", status: "draft-obsolete" }],
+                "900-7": [{ id: "900-7v1", status: "current" }, { id: "900-7@rev1", version: "rev1", status: "withdrawn" }],
                 "900-6": [{ id: "900-6", release_date: "1999-01-02", status: "withdrawn" }],
                 "900-4": [{ id: "900-4-2", version: "2" }, { id: "900-4-1", version: "1" }],
                 "900-4pt1": [{ id: "900-4pt1-2", version: "2" }, { id: "900-4pt1-1", version: "1" }],
@@ -795,6 +800,17 @@ describe("editions of an item (#85)", () => {
             children: [{
               patterns: ["^[0-9a-f]{7}$"], description: "Commit", weight: 100,
               data: { url: "https://example.org/blob/{item_version}/{id}.json" },
+            }],
+          }],
+        },
+        {
+          patterns: ["(?i)^law$"], description: "Items in several languages", weight: 100, data: {},
+          children: [{
+            patterns: ["^L-\\d+$"], description: "Law", weight: 100,
+            data: { url: "https://example.org/{lang}/{id}", lang: { default: "en", available: ["en", "de"] } },
+            children: [{
+              patterns: ["^\\d{4}$"], description: "Year", weight: 100,
+              data: { url: "https://example.org/{lang}/{id}/{item_version}" },
             }],
           }],
         },
@@ -869,6 +885,22 @@ describe("editions of an item (#85)", () => {
       expect(hits(r)[0].versions_available!.map((v) => v.secid)).toEqual([sp + asked, sp + other]);
     }
     expect(hits(run(`${sp}900-4-1`)).map((h) => h.secid)).toEqual([`${sp}900-4-1`, `${sp}900-4-2`]);
+  });
+
+  it("a page shared by a number and the volume that replaced it: the name decides", () => {
+    const listed = (q: string) => hits(run(q))[0].versions_available!.map((v) => v.secid);
+    for (const q of [`${sp}900-7`, `${sp}SP 900-7`]) expect(listed(q)).toEqual([`${sp}900-7v1`, `${sp}900-7@rev1`]);
+    expect(listed(`${sp}900-7v1`)).toEqual([`${sp}900-7v1`, `${sp}900-7v1@ipd`]);
+    expect(hits(run(`${sp}900-7@rev1`)).map((h) => h.secid)).toEqual([`${sp}900-7@rev1`, `${sp}900-7v1`]);
+  });
+
+  it("an item version keeps its item's languages", () => {
+    const law = "secid:reference/test.example/law#L-1@2024";
+    expect(hits(run(law))[0]).toMatchObject({ url: "https://example.org/en/L-1/2024", lang: "en" });
+    expect(hits(run(`${law}?lang=de`))[0]).toMatchObject({ url: "https://example.org/de/L-1/2024", lang: "de" });
+    const none = run(`${law}?lang=fr`);
+    expect(none.status).toBe("not_found");
+    expect(none.message).toContain('Language "fr" not available');
   });
 
   it("a publication that was never revised has no version, and its draft points to it", () => {

@@ -894,26 +894,31 @@ interface Edition extends ItemVersionInfo {
 
 const isDraft = (e: { status?: string }) => e.status?.startsWith("draft") ?? false;
 
-/** What a node lists in `item_versions`, by URL. Registry objects never change once loaded. */
-const editionCache = new WeakMap<MatchNode, Map<string, Edition[][]>>();
-
-function editionsByUrl(child: MatchNode): Map<string, Edition[][]> {
-  const cached = editionCache.get(child);
-  if (cached) return cached;
-  const byUrl = new Map<string, Edition[][]>();
+/**
+ * The editions of the document that `item` names and `url` leads to. Only the
+ * document found is read in full: a node can list hundreds, and a request
+ * starts with a freshly parsed namespace, so there is nothing to cache.
+ */
+function editionsOf(child: MatchNode, url: string, item: string): Edition[] | null {
   const table = child.data.lookup_table ?? {};
-  for (const family of Object.values(child.data.item_versions ?? {})) {
-    const editions = family.flatMap((e): Edition[] => {
-      // The id becomes part of a result's SecID, so it has to be an item this node accepts.
-      const known = Object.hasOwn(table, e.id) && nodeMatches(child, e.id, true);
-      const entry = known ? table[e.id] : undefined;
-      const url = typeof entry === "string" ? entry : entry?.url;
-      return url ? [{ ...e, url }] : [];
-    });
-    for (const url of new Set(editions.map((e) => e.url))) byUrl.set(url, [...(byUrl.get(url) ?? []), editions]);
-  }
-  editionCache.set(child, byUrl);
-  return byUrl;
+  const urlOf = (id: string) => {
+    const entry = Object.hasOwn(table, id) ? table[id] : undefined;
+    return typeof entry === "string" ? entry : entry?.url;
+  };
+  const found = Object.entries(child.data.item_versions ?? {}).filter(([, list]) => list.some((e) => urlOf(e.id) === url));
+  if (found.length === 0) return null;
+  // Two documents can share a page: 800-73-5 is in parts, and its first part is 800-73pt1-5. Then the name
+  // decides, also with something in front of it ("SP 800-73"): the document's own, or that of an edition.
+  const [, list] =
+    found.find(([name]) => item.endsWith(name)) ??
+    found.find(([, l]) => l.some((e) => item.endsWith(e.id))) ??
+    found[0];
+  // The id becomes part of a result's SecID, so it has to be an item this node accepts.
+  const editions = list.flatMap((e): Edition[] => {
+    const target = urlOf(e.id);
+    return target && nodeMatches(child, e.id, true) ? [{ ...e, url: target }] : [];
+  });
+  return editions.some((e) => e.url === url) ? editions : null;
 }
 
 /**
@@ -925,10 +930,8 @@ function editionsByUrl(child: MatchNode): Map<string, Edition[][]> {
  * takes the first result still gets the edition that was asked for.
  */
 function withEditions(child: MatchNode, res: ResolutionResult, item: string): ResolutionResult[] {
-  const families = child.data.item_versions && editionsByUrl(child).get(res.url);
-  if (!families) return [res];
-  // An edition in parts shares its page with its first part (800-73-5 and 800-73pt1-5): the name decides.
-  const editions = families.find((f) => f.some((e) => e.id === item)) ?? families[0];
+  const editions = editionsOf(child, res.url, item);
+  if (!editions) return [res];
   const base = res.secid.slice(0, res.secid.length - item.length);
   const latest = editions.find((e) => !isDraft(e)) ?? editions[0];
   const all = editions.map((e): ItemVersion => ({
@@ -1006,19 +1009,30 @@ function resolveItemVersion(
     `secid:${parsed.type}/${parsed.namespace}/${name}${parsed.version ? `@${parsed.version}` : ""}#${item}${version ? `@${version}` : ""}`;
   const name = extractNameSlug(nameNode ?? node, parsed.name ?? undefined);
 
+  const wanted = parsed.qualifiers?.lang;
   const exact: ResultEntry[] = [];
+  let noLang: string | null = null;
   for (const child of children) {
     if (!nodeMatches(child, item, true)) continue;
     for (const v of child.children ?? []) {
       if (!nodeMatches(v, itemVersion, true)) continue;
-      const url = resolveChildUrl(v, item, node, parsed.qualifiers, itemVersion);
+      // A version is in its item's languages unless it says otherwise.
+      const lang = v.data.lang ?? child.data.lang;
+      const inLang = lang ? { ...v, data: { ...v.data, lang } } : v;
+      if (wanted && lang && !lang.available.includes(wanted)) {
+        noLang ??= buildLangNotFoundMessage([inLang], itemVersion, wanted);
+        continue;
+      }
+      const url = resolveChildUrl(inLang, item, node, parsed.qualifiers, itemVersion);
       if (!url) continue;
       const res: ResolutionResult = { secid: secidOf(itemVersion, name), weight: v.weight, url, version: itemVersion };
       if (v.data.content_type) res.content_type = v.data.content_type;
       addFormatMetadata(res, v.data);
+      if (lang) res.lang = wanted ?? lang.default;
       exact.push(res);
     }
   }
+  if (exact.length === 0 && noLang) return response(query, "not_found", [], noLang);
   const results = exact.length > 0 ? exact : matchChildrenAndResolve(children, item, asked, node, nameNode);
   if (results.length === 0) return null;
   const filtered = applyQualifierFilters(results, parsed.qualifiers);
