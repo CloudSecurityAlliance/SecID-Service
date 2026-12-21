@@ -62,6 +62,7 @@ function fakeKv(ns: RegistryNamespace): KVNamespace {
   };
   const store: Record<string, unknown> = {
     "secid:reference": typeIndex,
+    "secid:*": { child_index: typeIndex.child_index.map((e) => ({ ...e, type: "reference", level: "child" })) },
     [`secid:reference/${ns.namespace}`]: ns,
   };
   return { get: async (k: string) => store[k] ?? null } as unknown as KVNamespace;
@@ -938,6 +939,19 @@ describe("editions of an item (#85)", () => {
     expect(hits(r)).toMatchObject([
       { secid: "secid:reference/test.example/repo#R-12@a1b2c3d", url: "https://example.org/blob/a1b2c3d/R-12.json" },
     ]);
+  });
+
+  it("a search without a source finds an item's own version too", async () => {
+    const kv = fakeKv(registry.reference["test.example"]);
+    for (const q of ["R-12@a1b2c3d", "secid:reference/R-12@a1b2c3d", "secid:reference/test.example/R-12@a1b2c3d"]) {
+      const r = await resolveFromKV(kv, q);
+      expect(r.status, q).toBe("found");
+      expect(secids(r), q).toEqual(["secid:reference/test.example/repo#R-12@a1b2c3d"]);
+      expect(r.secid_query).toBe(q);
+    }
+    const unknown = await resolveFromKV(kv, "R-12@7");
+    expect(unknown.status).toBe("related");
+    expect(secids(unknown)).toEqual(["secid:reference/test.example/repo#R-12"]);
   });
 
   it("an item version that no child knows returns the item as related", () => {

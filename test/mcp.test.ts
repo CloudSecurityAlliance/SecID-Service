@@ -480,7 +480,7 @@ describe("MCP end-to-end flow", () => {
     expect(fullResp.result?.isError ?? false).toBe(false);
     const fullData = JSON.parse(fullResp.result!.content[0].text);
     expect(fullData.toolset_hash).toMatch(/^sha256:[0-9a-f]{64}$/);
-    expect(fullData.last_changed).toBe("2026-12-21T18:00:00Z");
+    expect(fullData.last_changed).toBe("2026-12-21T14:30:00Z");
     expect(fullData.since).toBeNull();
     expect(Object.keys(fullData.tools).sort()).toEqual(
       ["describe", "describe_changes", "lookup", "resolve", "submit_feedback"]
@@ -507,7 +507,7 @@ describe("MCP end-to-end flow", () => {
 
     // 3. Filtered at or after last_changed (returns empty changes array)
     const { body: upToDateBody } = await mcpCallTool("describe_changes", {
-      since: "2026-12-21T18:00:00Z",
+      since: "2026-12-21T14:30:00Z",
     });
     const upToDateResp = upToDateBody as { result?: { content: Array<{ text: string }> } };
     const upToDateData = JSON.parse(upToDateResp.result!.content[0].text);

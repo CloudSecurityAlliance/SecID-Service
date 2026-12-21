@@ -15,6 +15,7 @@ import type {
 } from "./types";
 import { SECID_TYPES } from "./types";
 import { matchesNamespaceIdentity } from "./identity";
+import { parseSecID } from "./parser";
 
 // ReDoS runtime bound. Registry-authored patterns (patterns[], variables.*.extract)
 // run against attacker-controlled input via JS RegExp — no RE2, no timeout.
@@ -75,6 +76,7 @@ function resolveParsed(
     return searchWithVersion(
       parsed,
       (p) => typeScopedSearch(query, p, typeRegistry),
+      typeRegistry,
       searchSourceVersion(query, parsed, typeRegistry)
     );
   }
@@ -209,7 +211,7 @@ function resolveWithName(
   const matchedNode = findMatchingNode(ns.match_nodes, parsed.name!);
 
   if (!matchedNode && parsed.version) {
-    return searchWithVersion(parsed, (p) => resolveWithName(query, p, ns, typeRegistry));
+    return searchWithVersion(parsed, (p) => resolveWithName(query, p, ns, typeRegistry), typeRegistry);
   }
 
   if (!matchedNode) {
@@ -330,6 +332,7 @@ function searchSourceVersion(
 function searchWithVersion(
   parsed: ParsedSecID,
   search: (parsed: ParsedSecID) => ResolveResponse,
+  typeRegistry: Record<string, RegistryNamespace>,
   sources: ResolveResponse[] = []
 ): ResolveResponse {
   if (!parsed.version) return search(parsed);
@@ -356,7 +359,24 @@ function searchWithVersion(
   }
   const r = search({ ...parsed, version: null });
   if (!isHit(r)) return r;
-  return related(r, unknownVersionNote(parsed.version, parsed.name!));
+  return (
+    itemsInVersion(r.results, parsed.version, { [parsed.type!]: typeRegistry }, parsed) ??
+    related(r, unknownVersionNote(parsed.version, parsed.name!))
+  );
+}
+
+/** The items a search found, in the version asked for, where an item has version children. Null when none does. */
+export function itemsInVersion(
+  results: ResultEntry[],
+  version: string,
+  registry: Registry,
+  asked: Pick<ParsedSecID, "raw" | "qualifiers">
+): ResolveResponse | null {
+  const found = results
+    .filter((r) => r.secid.includes("#"))
+    .map((r) => resolve({ ...parseSecID(`${r.secid}@${version}`, registry), raw: asked.raw, qualifiers: asked.qualifiers }, registry))
+    .filter((r) => r.status === "found");
+  return found.length > 0 ? mergeResponses(found) : null;
 }
 
 /** One answer from several, with the best status. A single one is kept exactly as it is. */

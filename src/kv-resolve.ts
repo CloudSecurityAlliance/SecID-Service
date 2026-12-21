@@ -3,6 +3,7 @@ import { extractSecIDType, parseQualifiers, parseSecID } from "./parser";
 import {
   applyQualifierFilters,
   isOpenPattern,
+  itemsInVersion,
   MAX_REGEX_INPUT_CHARS,
   qualifierNotFoundResponse,
   resolve,
@@ -242,11 +243,24 @@ async function searchBareWithoutVersion(
   const name = term.slice(0, at);
   const r = await searchBareIdentifier(ctx, query === undefined ? name : `${name}?${query}`, qualifiers);
   if (!r || r.status !== "found") return null;
+  const version = term.slice(at + 1);
+  const wanted = mergeQualifiers(query === undefined ? null : parseQualifiers(query), qualifiers);
+  const inVersion: ResultEntry[] = [];
+  for (const type of new Set(r.results.map((x) => extractSecIDType(x.secid)))) {
+    const typeIndex = type && (await ctx.getTypeIndex(type));
+    if (!typeIndex) continue;
+    const items = r.results.filter((x) => extractSecIDType(x.secid) === type);
+    const minimal = buildMinimalRegistry(type, typeIndex);
+    const namespaces = new Set(items.flatMap((x) => parseSecID(x.secid, minimal).namespace ?? []));
+    const registry = buildPartialRegistry(type, await ctx.getNamespaces(type, [...namespaces]));
+    inVersion.push(...(itemsInVersion(items, version, registry, { raw: input, qualifiers: wanted })?.results ?? []));
+  }
+  if (inVersion.length > 0) return { secid_query: input, status: "found", results: inVersion };
   return withVersionMessage({
     ...r,
     secid_query: input,
     status: "related",
-    message: unknownVersionNote(term.slice(at + 1), name),
+    message: unknownVersionNote(version, name),
   });
 }
 
