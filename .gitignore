@@ -4,6 +4,7 @@ dist/
 .dev.vars
 .env
 src/registry.ts
+src/registry-parts/
 website/node_modules/
 website/dist/
 website/.astro/
