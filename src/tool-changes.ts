@@ -93,6 +93,20 @@ const RFC3339_OR_ISO_DATE_RE =
  */
 export const TOOL_CHANGE_LOG: readonly ToolChangeEntry[] = [
   {
+    timestamp: "2026-12-21T16:03:00Z",
+    tool: "resolve",
+    change_type: "updated",
+    summary:
+      "A version in another spelling (800-53@r5, 800-53@Rev. 5), or written as part of the name after a namespace (800-53r5, 800-63-4), is corrected to the version the source lists. An item without a link now also says which version it is from when a version was asked for and the source lists its items per version, and a message says when the latest version does not list an item that has no version (#91, #92).",
+  },
+  {
+    timestamp: "2026-12-21T16:03:00Z",
+    tool: "lookup",
+    change_type: "updated",
+    summary:
+      "A version in another spelling (800-53@r5, 800-53@Rev. 5), or written as part of the name after a namespace (800-53r5, 800-63-4), is corrected to the version the source lists. An item without a link now also says which version it is from when a version was asked for and the source lists its items per version, and a message says when the latest version does not list an item that has no version (#91, #92).",
+  },
+  {
     timestamp: "2026-12-21T15:30:00Z",
     tool: "resolve",
     change_type: "updated",

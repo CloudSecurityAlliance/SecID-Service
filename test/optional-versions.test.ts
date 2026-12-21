@@ -180,6 +180,76 @@ describe("the version of its source an item comes from (#89)", () => {
       expect(r.message).toBeUndefined();
     }
   });
+  it("labels an item without a link when a version is asked for (#91)", () => {
+    const reg = make(["current", "withdrawn"]);
+    const node = reg.control["test.example"].match_nodes[0];
+    for (const c of [...node.children!, ...node.children!.slice(2).flatMap((b) => b.children!)]) {
+      if (c.data.lookup_table) { c.patterns = ["^(?:new|same|old)$"]; delete c.data.lookup_table; }
+    }
+    const r = ask("test.example/req@rev2#same", reg);
+    expect(r.results[0]).toMatchObject({ ...rev2, data: { description: "Item" } });
+    expect(r.message).toContain("is from version rev2 (withdrawn). The latest version is rev3");
+    expect(ask("test.example/req@rev3#same", reg).message).toBeUndefined();
+    expect(ask("test.example/req#same", reg).results[0]).not.toHaveProperty("version");
+
+    node.children = [{ patterns: ["^same$"], description: "Item", weight: 100, data: {} }];
+    const flat = ask("test.example/req@rev2#same", reg);
+    expect(flat.results[0]).not.toHaveProperty("version");
+    expect(flat.message).toBe(
+      "The registry does not check whether version rev2 (withdrawn) has this id. The latest version is rev3 (secid:control/test.example/req@rev3).");
+    // The only sign that the item was not checked, so a corrected spelling keeps it
+    for (const q of ["req@r2", "req@REV2", "reqr2"]) {
+      expect(ask(`test.example/${q}#same`, reg), q).toMatchObject({ status: "corrected", message: flat.message });
+    }
+    expect(ask("test.example/req@rev3#same", reg).message).toBeUndefined();
+    expect(ask("test.example/req#same", reg).message).toBeUndefined();
+  });
+  it("says when the latest version does not list an item that has no version (#91)", () => {
+    const reg = make(["current", "withdrawn"]);
+    const node = reg.control["test.example"].match_nodes[0];
+    node.children = node.children!.filter((c) => c.patterns[0] !== "^rev2$");
+    const r = ask("test.example/req#old", reg);
+    expect(r.status).toBe("found");
+    expect(r.results[0]).not.toHaveProperty("version");
+    expect(r.results[0]).not.toHaveProperty("is_latest");
+    expect(r.message).toBe(
+      "The registry does not list \"old\" in the latest version, rev3 (secid:control/test.example/req@rev3). It can be from an older edition: check that it is the one you need.");
+    expect(ask("test.example/req#new", reg).message).toBeUndefined();
+    // Only when the latest version has its items in tables
+    node.children.find((c) => c.patterns[0] === "^rev3$")!.children!.push({ patterns: ["^x"], description: "Open", weight: 1, data: {} });
+    expect(ask("test.example/req#old", reg).message).toBeUndefined();
+    delete (node.children.find((c) => c.patterns[0] === "^rev3$")!.children!.at(-1) as Partial<MatchNode>).data;
+    expect(ask("test.example/req#old", reg).message).toBeUndefined();
+  });
+  it("accepts a version in the spelling of the publisher (#92)", () => {
+    const to = (q: string, version: string) => {
+      const r = ask(`test.example/${q}#same`);
+      expect([r.status, r.results[0]?.secid], q).toEqual(["corrected", `secid:control/test.example/req@${version}#same`]);
+      expect(r.message, q).toBeUndefined();
+    };
+    for (const q of ["req@r2", "req@Rev. 2", "req@Revision 2", "req@2", "reqr2", "req-r2", "req:rev2", "req Rev. 2", "REQ rev2"]) to(q, "rev2");
+    to("reqr3", "rev3");
+    for (const q of ["req2", "req-2", "req-r9", "req@v2", "reqx-r2", "r2", "req-rev"]) {
+      expect(ask(`test.example/${q}#same`).status, q).not.toBe("corrected");
+    }
+  });
+  it("splits a name only where one source and version fit (#92)", () => {
+    const reg = make(["current", "withdrawn"]);
+    const node = reg.control["test.example"].match_nodes[0];
+    const named = (name: string, versions: string[]): MatchNode => ({ ...node, patterns: [`(?i)^${name}$`],
+      data: { ...node.data, versions_available: versions.map((version) => ({ version })) },
+      children: versions.map((v) => branch(v.replace(".", "\\."), ["same"])) });
+    reg.control["test.example"].match_nodes = [
+      named("800-63", ["4", "3"]), named("800-63b", ["4", "3"]), named("800-171", ["2", "rev3"]), named("csf", ["2.0"]), named("csf-2", ["0"])];
+    const secid = (q: string) => { const r = ask(`test.example/${q}#same`, reg); return r.status === "corrected" ? r.results[0].secid.split("/")[2] : null; };
+    expect(secid("800-63-4")).toBe("800-63@4#same");
+    expect(secid("800-63B-3")).toBe("800-63b@3#same");
+    expect(secid("800-171 Rev. 3")).toBe("800-171@rev3#same");
+    expect(secid("csf2.0")).toBe("csf@2.0#same");
+    expect(secid("800-1712")).toBeNull(); // not 800-171, version 2
+    expect(secid("800-63-5")).toBeNull();
+    expect(secid("csf-2.0")).toBeNull(); // csf 2.0 or csf-2 0
+  });
   it("corrects a version written in another case, without a message", () => {
     const r = ask("test.example/req@REV2#same");
     expect(r.status).toBe("corrected");

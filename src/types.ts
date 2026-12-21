@@ -322,6 +322,11 @@ export interface ResolutionResult {
 export interface RegistryResult {
   secid: string;
   data: Record<string, unknown>;
+  // Which version of its source an item comes from
+  version?: string;
+  version_status?: string;
+  release_date?: string;
+  is_latest?: boolean;
 }
 
 export type ResultEntry = ResolutionResult | RegistryResult;
