@@ -449,7 +449,7 @@ const VERSION = fields([
   ["urls", arr(obj(URL_ENTRY))],
 ]);
 // An edition in a result's own `versions_available`: the resolver builds its
-// SecID, unlike anything in a source's registry-supplied `data.versions_available`.
+// SecID, only from ids in a closed form (EDITION_ID_RE), unlike anything in a source's registry-supplied `data.versions_available`.
 const EDITION = fields([
   ["secid", str(CHECKS.resultSecid)],
   ["version", str(CHECKS.version)],

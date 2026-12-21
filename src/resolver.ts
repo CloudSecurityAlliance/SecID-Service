@@ -361,7 +361,11 @@ function searchWithVersion(
   // The qualifiers are about the version asked for, which can differ from its item in language or format.
   const items = parsed.qualifiers ? search({ ...parsed, version: null, qualifiers: null }) : r;
   const inVersion = itemsInVersion(items.results, parsed.version, { [parsed.type!]: typeRegistry }, parsed);
-  if (inVersion) return inVersion;
+  if (inVersion) {
+    return parsed.subpath && isHit(inVersion)
+      ? related(inVersion, `"${parsed.subpath}" was not looked up inside "${term.name}": these results are for "${term.name}" as a whole.`)
+      : inVersion;
+  }
   if (!isHit(r)) return r;
   return related(r, unknownVersionNote(parsed.version, parsed.name!));
 }
@@ -922,6 +926,18 @@ interface Edition extends ItemVersionInfo {
 const isDraft = (e: { status?: string }) => e.status?.startsWith("draft") ?? false;
 
 /**
+ * What an edition's id may look like: a publication number, with a letter, part or
+ * volume and an edition (800-53@rev5, 800-63B-4, 800-57pt1@rev6-ipd, 8011v1).
+ *
+ * MCP output shows a result's SecID as a closed value. These ids come from the
+ * registry and nobody asked for them, so they must not be able to carry words
+ * (AGENTS.md rule 2). An id in another form is left out; widening this needs the
+ * same reason as widening a grammar in sanitize.ts.
+ */
+export const EDITION_ID_RE =
+  /^[0-9]{1,5}(?:-[0-9]{1,5})?[A-Z]?(?:(?:pt|v|sup)[0-9]{1,3})?(?:-(?:[0-9]{1,3}|add))?(?:@(?:(?:rev|ver|e)[0-9]{1,4}|rev[a-z])?-?(?:[if0-9]?(?:p|pr|w)d(?:-[0-9])?)?)?$/;
+
+/**
  * The editions of the document that `item` names and `url` leads to. Only the
  * document found is read in full: a node can list hundreds, and a request
  * starts with a freshly parsed namespace, so there is nothing to cache.
@@ -940,10 +956,9 @@ function editionsOf(child: MatchNode, url: string, item: string): Edition[] | nu
     found.find(([name]) => item.endsWith(name)) ??
     found.find(([, l]) => l.some((e) => item.endsWith(e.id))) ??
     found[0];
-  // The id becomes part of a result's SecID, so it has to be an item this node accepts.
   const editions = list.flatMap((e): Edition[] => {
     const target = urlOf(e.id);
-    return target && nodeMatches(child, e.id, true) ? [{ ...e, url: target }] : [];
+    return target && EDITION_ID_RE.test(e.id) && nodeMatches(child, e.id, true) ? [{ ...e, url: target }] : [];
   });
   return editions.some((e) => e.url === url) ? editions : null;
 }

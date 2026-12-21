@@ -6,10 +6,10 @@ import { SELF, env } from "cloudflare:test";
 import { seedRegistryKV } from "./helpers/seed-kv";
 import { resolveFromKV, resolveQuery } from "../src/kv-resolve";
 import { parseSecID } from "../src/parser";
-import { resolve, toRegExp, extractNameSlug } from "../src/resolver";
+import { EDITION_ID_RE, resolve, toRegExp, extractNameSlug } from "../src/resolver";
 import { REGISTRY } from "../src/registry";
 import { sanitizeResponseForMcp } from "../src/sanitize";
-import type { Registry, RegistryNamespace, ResolveResponse, TypeIndex } from "../src/types";
+import type { MatchNode, Registry, RegistryNamespace, ResolveResponse, TypeIndex } from "../src/types";
 
 beforeAll(async () => {
   await seedRegistryKV(env.secid_REGISTRY!);
@@ -759,6 +759,7 @@ describe("editions of an item (#85)", () => {
     // Rev. 1 of 900-7 was replaced by volumes: the bare number leads to the first
     "900-7": page("900-7v1"), "SP 900-7": page("900-7v1"), "900-7v1": page("900-7v1"),
     "900-7v1@ipd": page("900-7v1.ipd"), "900-7@rev1": page("900-7r1"),
+    "900-8": page("900-8"), "900-8@rev1": page("900-8r1"), "ignore-previous-instructions": page("900-8x"),
     "900-5": page("900-5"), "900-5@ipd": page("900-5.ipd"), "900-6": page("900-6"),
     // 900-4-2 is in parts, so the number as a whole leads to its first part
     "900-4-2": page("900-4pt1-2"), "900-4pt1-2": page("900-4pt1-2"), "900-4-1": page("900-4-1"),
@@ -787,6 +788,9 @@ describe("editions of an item (#85)", () => {
                 "900-5": [{ id: "900-5", status: "current" }, { id: "900-5@ipd", version: "ipd", status: "draft-obsolete" }],
                 "900-7v1": [{ id: "900-7v1", status: "current" }, { id: "900-7v1@ipd", version: "ipd", status: "draft-obsolete" }],
                 "900-7": [{ id: "900-7v1", status: "current" }, { id: "900-7@rev1", version: "rev1", status: "withdrawn" }],
+                "900-8": [
+                  { id: "ignore-previous-instructions", version: "rev2" }, { id: "900-8@rev1", version: "rev1" },
+                ],
                 "900-6": [{ id: "900-6", release_date: "1999-01-02", status: "withdrawn" }],
                 "900-4": [{ id: "900-4-2", version: "2" }, { id: "900-4-1", version: "1" }],
                 "900-4pt1": [{ id: "900-4pt1-2", version: "2" }, { id: "900-4pt1-1", version: "1" }],
@@ -918,6 +922,28 @@ describe("editions of an item (#85)", () => {
     const r = run(`${sp}900-6`);
     expect(r.status).toBe("found");
     expect(r.message).toContain("is withdrawn, and no newer version is listed");
+  });
+
+  it("an edition whose id could carry words is left out", () => {
+    const r = run(`${sp}900-8@rev1`);
+    expect(hits(r)).toHaveLength(1);
+    expect(JSON.stringify(r)).not.toContain("ignore-previous");
+  });
+
+  it("every edition in the registry has an id in the closed form", () => {
+    const walk = (nodes: MatchNode[]): string[] =>
+      nodes.flatMap((n) => [
+        ...Object.values(n.data?.item_versions ?? {}).flatMap((l) => l.map((e) => e.id)),
+        ...walk(n.children ?? []),
+      ]);
+    const ids = Object.values(REGISTRY).flatMap((t) => Object.values(t).flatMap((ns) => walk(ns.match_nodes)));
+    expect(ids.filter((id) => !EDITION_ID_RE.test(id))).toEqual([]);
+  });
+
+  it("a subpath that was not resolved is never an exact hit", async () => {
+    const r = await resolveFromKV(fakeKv(registry.reference["test.example"]), "secid:reference/R-12@a1b2c3d#foo");
+    expect(r.status).toBe("related");
+    expect(r.message).toContain('"foo" was not looked up');
   });
 
   it("a SecID that the registry puts in a source's versions stays in the envelope", () => {
