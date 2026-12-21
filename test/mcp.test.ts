@@ -432,7 +432,7 @@ describe("MCP end-to-end flow", () => {
     expect(buildText).toContain("Implementation Checklist");
     // Anti-drift digest synced byte-for-byte with SecID-Client-SDK/skills/build-a-client/BUILD-A-CLIENT.md (SecID-Client-SDK#12)
     expect(await sha256Hex(buildText)).toBe(
-      "b5a3ae76a1155deebf0d9b3a736e3292dc44b769e62875ccb57dd2c77fb9e346"
+      "0c57f87e514c1bfd30280a1338cb804e9006ebbd99745da2be670062277c9dfb"
     );
 
     // Read prompt template
@@ -480,7 +480,7 @@ describe("MCP end-to-end flow", () => {
     expect(fullResp.result?.isError ?? false).toBe(false);
     const fullData = JSON.parse(fullResp.result!.content[0].text);
     expect(fullData.toolset_hash).toMatch(/^sha256:[0-9a-f]{64}$/);
-    expect(fullData.last_changed).toBe("2026-12-21T15:30:00Z");
+    expect(fullData.last_changed).toBe("2026-12-21T16:03:00Z");
     expect(fullData.since).toBeNull();
     expect(Object.keys(fullData.tools).sort()).toEqual(
       ["describe", "describe_changes", "lookup", "resolve", "submit_feedback"]
@@ -494,13 +494,15 @@ describe("MCP end-to-end flow", () => {
     const sinceResp = sinceBody as { result?: { content: Array<{ text: string }>; isError?: boolean } };
     const sinceData = JSON.parse(sinceResp.result!.content[0].text);
     expect(sinceData.since).toBe("2026-11-04T00:00:00Z");
-    expect(sinceData.changes.length).toBe(9);
+    expect(sinceData.changes.length).toBe(11);
     expect(sinceData.changes.map((c: { tool: string }) => c.tool).sort()).toEqual([
       "describe",
       "describe_changes",
       "lookup",
       "lookup",
       "lookup",
+      "lookup",
+      "resolve",
       "resolve",
       "resolve",
       "resolve",
@@ -509,7 +511,7 @@ describe("MCP end-to-end flow", () => {
 
     // 3. Filtered at or after last_changed (returns empty changes array)
     const { body: upToDateBody } = await mcpCallTool("describe_changes", {
-      since: "2026-12-21T15:30:00Z",
+      since: "2026-12-21T16:03:00Z",
     });
     const upToDateResp = upToDateBody as { result?: { content: Array<{ text: string }> } };
     const upToDateData = JSON.parse(upToDateResp.result!.content[0].text);

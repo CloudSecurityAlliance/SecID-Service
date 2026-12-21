@@ -242,6 +242,10 @@ function resolveWithName(
       }
     }
 
+    // The edition as part of the name, the way publishers write it: 800-53r5, 800-63-4
+    const split = parsed.version ? null : splitNameAndVersion(ns, parsed.name!);
+    if (split) return asCorrected(resolveWithName(query, { ...parsed, ...split }, ns, typeRegistry));
+
     // Try type-wide cross-source
     const typeResults = typeScopedSearch(query, parsed, typeRegistry);
     if (
@@ -486,6 +490,56 @@ export function patternLiteral(pat: string): string | null {
   return out || null;
 }
 
+interface VersionParts {
+  word: string; // "rev", "ver" or "" for a bare number
+  number: string;
+}
+
+/** "Rev. 5", "r5" and "rev5" are the same version; null when it is not a word and a number. */
+function versionParts(text: string): VersionParts | null {
+  const m = /^(revision|rev|r|version|ver|v)?[. ]{0,2}(\d[\w.-]{0,30}|[a-z])$/.exec(text.toLowerCase());
+  if (!m) return null;
+  return { word: !m[1] ? "" : m[1][0] === "r" ? "rev" : "ver", number: m[2] };
+}
+
+/**
+ * The one listed version that `asked` is another spelling of. This is never another
+ * version (SecID spec ADR-015): the number has to be the same, and two versions that
+ * both fit are not chosen between. `strict` also refuses a bare number for "rev5".
+ */
+function respelledVersion(node: MatchNode, asked: string, strict = false): string | null {
+  const want = versionParts(asked);
+  if (!want) return null;
+  const same = (node.data.versions_available ?? []).filter((v) => {
+    const have = versionParts(v.version);
+    return have !== null && have.number === want.number &&
+      (have.word === want.word || have.word === "" || (want.word === "" && !strict));
+  });
+  return same.length === 1 ? same[0].version : null;
+}
+
+/**
+ * A name that is the name of a source followed by one of its versions: `800-53r5`,
+ * `800-171 Rev. 3`, `800-63-4`, `csf2.0`. Only when exactly one source and version fit.
+ * A bare number needs a separator or a letter before it, so 800-1712 is not 800-171.
+ */
+function splitNameAndVersion(ns: RegistryNamespace, name: string): { name: string; version: string } | null {
+  const sources = ns.match_nodes.filter((n) => n.data.versions_available?.length && !isNodeOpen(n));
+  if (sources.length === 0 || name.length > 100) return null;
+  const found = new Map<string, { name: string; version: string }>();
+  for (let i = Math.max(1, name.length - 20); i < name.length; i++) {
+    const tail = name.slice(i);
+    if (!versionParts(tail) || (/^\d/.test(tail) && /\d$/.test(name.slice(0, i)))) continue;
+    const head = name.slice(0, i).replace(/[ _.-]$/, "");
+    for (const node of sources) {
+      if (!head || !matchesAnyPattern(node.patterns, head)) continue;
+      const version = respelledVersion(node, tail, true);
+      if (version) found.set(`${ns.match_nodes.indexOf(node)} ${version}`, { name: head, version });
+    }
+  }
+  return found.size === 1 ? [...found.values()][0] : null;
+}
+
 /** An alias whose on_match is "redirect": no data, the canonical SecID in the message. */
 function versionRedirect(
   query: string,
@@ -553,8 +607,8 @@ function versionNotFound(query: string, parsed: ParsedSecID, node: MatchNode): R
  *    substituted: IDs can change meaning between releases.
  *  - the same without a subpath → related: a discovery question, answered
  *    with the source and its versions.
- *  - version differs from a listed one only by case → corrected, using the
- *    listed spelling.
+ *  - version is another spelling of a listed one (Rev5, r5 or Rev. 5 for rev5)
+ *    → corrected, using the listed spelling.
  *  - source lists no versions → corrected: the version cannot be checked, so
  *    it is dropped rather than echoed back as if it had been validated.
  *
@@ -577,7 +631,7 @@ function resolveVersionMismatch(
     if (!versionChildren(node).length) return null; // nothing to check against
     const known = versionChildren(node).some((c) => matchesAnyPattern(c.patterns, version));
     if (known) return null;
-    const other = listed.find((v) => v.toLowerCase() === version.toLowerCase());
+    const other = listed.find((v) => v.toLowerCase() === version.toLowerCase()) ?? respelledVersion(node, version);
     if (other && versionChildren(node).some((c) => matchesAnyPattern(c.patterns, other))) {
       return asCorrected(resolveWithName(query, { ...parsed, version: other }, ns, typeRegistry));
     }
@@ -592,7 +646,7 @@ function resolveVersionMismatch(
   // A `corrected` response carries no message (API-RESPONSE-FORMAT.md: the
   // results speak for themselves). The correction is visible in the result
   // SecIDs, which carry the source's spelling, or no version at all.
-  const caseMatch = listed.find((v) => v.toLowerCase() === version.toLowerCase());
+  const caseMatch = listed.find((v) => v.toLowerCase() === version.toLowerCase()) ?? respelledVersion(node, version);
   if (caseMatch) {
     return asCorrected(withVersion(caseMatch));
   }
@@ -883,6 +937,7 @@ function matchChildrenAndResolve(
     } else if (child.data.lookup_table) {
       // Child has a lookup_table (and no fallback url template), and subpath was
       // not a key in lookup_table — return available_items as registry data.
+      // Not labeled with a version: the item itself was not found.
       results.push({
         secid,
         data: {
@@ -892,14 +947,16 @@ function matchChildrenAndResolve(
       } as RegistryResult);
     } else {
       // No URL pattern — return as registry data
-      results.push({
+      const res: RegistryResult = {
         secid,
         data: {
           description: child.description,
           weight: child.weight,
           note: child.data.note ?? null,
         },
-      } as RegistryResult);
+      };
+      labelSourceVersion(slugNode, res, subpath, parsed.version);
+      results.push(res);
     }
   }
 
@@ -936,8 +993,9 @@ function currentVersion(node: MatchNode): VersionInfo | null {
 /**
  * Say which version of its source an item comes from: the version asked for, or
  * without one, the version whose own copy of the item is what was returned
- * (800-171#3.1.1 is in Rev. 2 only). Only for sources with a tree per version;
- * elsewhere the registry does not say which items a version has.
+ * (800-171#3.1.1 is in Rev. 2 only). Without a tree per version the registry does
+ * not say which items a version has, so there only an item without a link is
+ * labeled, with the version asked for: a link may be to another version's page.
  *
  * Unlike for editions of a document, the latest version's item is not added to the
  * answer: publishers reuse ids for other items (CSA's AICM 1.1 did), so the
@@ -945,12 +1003,13 @@ function currentVersion(node: MatchNode): VersionInfo | null {
  */
 function labelSourceVersion(
   node: MatchNode,
-  res: ResolutionResult,
+  res: ResultEntry,
   item: string,
   version: string | null | undefined
 ): void {
   const branches = versionChildren(node);
-  if (branches.length === 0) return;
+  const url = "url" in res ? res.url : undefined;
+  if (branches.length === 0 && (url || !version)) return;
   const entries = node.data.versions_available ?? [];
   const current = currentVersion(node);
   const branchOf = (v: string) => branches.find((b) => matchesAnyPattern(b.patterns, v));
@@ -963,15 +1022,19 @@ function labelSourceVersion(
       const same = branch ? entries.filter((e) => branchOf(e.version) === branch) : [];
       if (same.length === 1) own = same[0];
     }
-  } else {
+  } else if (url) {
     // Only by lookup_table, which needs no pattern: a source can have dozens of
     // versions, and this runs for every lookup without one. A live page that is
     // not a version's own (CWE's definitions) belongs to no version, so gets no label.
-    const having = branches.filter((b) => b.children?.some((c) => tableUrl(c, item) === res.url));
+    const having = branches.filter((b) => b.children?.some((c) => tableUrl(c, item) === url));
     if (having.length > 0) {
       const found = entries.filter((e) => having.some((b) => matchesAnyPattern(b.patterns, e.version)));
       // Versions can share a page, and the registry does not promise an order.
       own = found.length === 1 ? found[0] : found.find((e) => e === current);
+    } else if (current && lacksItem(branchOf(current.version), item) && node.children?.some((c) => tableUrl(c, item) === url)) {
+      // An item of an edition that has no version in the registry.
+      res.is_latest = false;
+      return;
     }
   }
   if (!own) return;
@@ -981,15 +1044,25 @@ function labelSourceVersion(
   if (current) res.is_latest = own === current;
 }
 
+/** The version lists all its items, and this is not one of them. */
+function lacksItem(branch: MatchNode | undefined, item: string): boolean {
+  const children = branch?.children ?? [];
+  return children.length > 0 && children.every((c) => c.data.lookup_table && !c.data.url && !tableUrl(c, item));
+}
+
 /** In words, for a named source: the item is not from the latest version. */
 function olderVersionNote(results: ResultEntry[], parsed: ParsedSecID, node: MatchNode): string | undefined {
   const current = currentVersion(node);
-  const older = results.find((r) => (r as ResolutionResult).is_latest === false && !(r as ResolutionResult).versions_available) as
-    | ResolutionResult
-    | undefined;
-  if (!current || !older || versionChildren(node).length === 0) return undefined;
+  const older = results.find((r) => r.is_latest === false && !("versions_available" in r));
+  if (!current || !older) return undefined;
   const source = `secid:${parsed.type}/${parsed.namespace}/${extractNameSlug(node, parsed.name ?? undefined)}`;
+  if (!older.version) {
+    return `${older.secid} is from an older edition. The latest version is ${current.version} (${source}@${current.version}), which does not have this id.`;
+  }
   const status = older.version_status ? ` (${older.version_status})` : "";
+  if (versionChildren(node).length === 0) {
+    return `Version ${older.version}${status} is not the latest: that is ${current.version} (${source}@${current.version}). The registry does not check which versions of this source have this id.`;
+  }
   return `${older.secid} is from version ${older.version}${status}. The latest version is ${current.version} (${source}@${current.version}), where the same id can be missing or mean something else.`;
 }
 
