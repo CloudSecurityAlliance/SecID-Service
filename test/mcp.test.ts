@@ -432,7 +432,7 @@ describe("MCP end-to-end flow", () => {
     expect(buildText).toContain("Implementation Checklist");
     // Anti-drift digest synced byte-for-byte with SecID-Client-SDK/skills/build-a-client/BUILD-A-CLIENT.md (SecID-Client-SDK#12)
     expect(await sha256Hex(buildText)).toBe(
-      "1d4b14acccc573e93019bf7eb035fbe41f6928bedf509b9340d3aa011b3e2686"
+      "f974856b1f72d1efa46969fd07836fa5943f1ef9855784ac7054378977bd3a6d"
     );
 
     // Read prompt template

@@ -800,7 +800,7 @@ describe("editions of an item (#85)", () => {
             patterns: ["^R-\\d+$"], description: "Record", weight: 100, data: { url: "https://example.org/r/{id}" },
             children: [{
               patterns: ["^[0-9a-f]{7}$"], description: "Commit", weight: 100,
-              data: { url: "https://example.org/blob/{item_version}/{id}.json" },
+              data: { url: "https://example.org/blob/{item_version}/{id}.json", parsability: "structured" },
             }],
           }],
         },
@@ -952,6 +952,21 @@ describe("editions of an item (#85)", () => {
     const unknown = await resolveFromKV(kv, "R-12@7");
     expect(unknown.status).toBe("related");
     expect(secids(unknown)).toEqual(["secid:reference/test.example/repo#R-12"]);
+  });
+
+  it("the qualifiers of a versioned search are about the version, not about its item", async () => {
+    const kv = fakeKv(registry.reference["test.example"]);
+    for (const prefix of ["", "secid:reference/"]) {
+      const hit = await resolveFromKV(kv, `${prefix}R-12@a1b2c3d?parsability=structured`);
+      expect(hit.status, prefix).toBe("found");
+      expect(secids(hit), prefix).toEqual(["secid:reference/test.example/repo#R-12@a1b2c3d"]);
+      const miss = await resolveFromKV(kv, `${prefix}R-12@a1b2c3d?parsability=scraped`);
+      expect(miss.status, prefix).toBe("not_found");
+      expect(miss.message, prefix).toContain("scraped");
+      const lang = await resolveFromKV(kv, `${prefix}L-1@2024?lang=fr`);
+      expect(lang.status, prefix).toBe("not_found");
+      expect(lang.message, prefix).toContain('"fr"');
+    }
   });
 
   it("an item version that no child knows returns the item as related", () => {

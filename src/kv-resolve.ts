@@ -241,21 +241,28 @@ async function searchBareWithoutVersion(
   const at = term.lastIndexOf("@");
   if (at < 1 || at === term.length - 1) return null;
   const name = term.slice(0, at);
-  const r = await searchBareIdentifier(ctx, query === undefined ? name : `${name}?${query}`, qualifiers);
-  if (!r || r.status !== "found") return null;
   const version = term.slice(at + 1);
   const wanted = mergeQualifiers(query === undefined ? null : parseQualifiers(query), qualifiers);
-  const inVersion: ResultEntry[] = [];
-  for (const type of new Set(r.results.map((x) => extractSecIDType(x.secid)))) {
+
+  // Items that have this version. The qualifiers are about the version, so they don't choose the items.
+  const items = (await searchBareIdentifier(ctx, name))?.results ?? [];
+  const inVersion: ResolveResponse[] = [];
+  for (const type of new Set(items.map((x) => extractSecIDType(x.secid)))) {
     const typeIndex = type && (await ctx.getTypeIndex(type));
     if (!typeIndex) continue;
-    const items = r.results.filter((x) => extractSecIDType(x.secid) === type);
+    const ofType = items.filter((x) => extractSecIDType(x.secid) === type);
     const minimal = buildMinimalRegistry(type, typeIndex);
-    const namespaces = new Set(items.flatMap((x) => parseSecID(x.secid, minimal).namespace ?? []));
+    const namespaces = new Set(ofType.flatMap((x) => parseSecID(x.secid, minimal).namespace ?? []));
     const registry = buildPartialRegistry(type, await ctx.getNamespaces(type, [...namespaces]));
-    inVersion.push(...(itemsInVersion(items, version, registry, { raw: input, qualifiers: wanted })?.results ?? []));
+    const r = itemsInVersion(ofType, version, registry, { raw: input, qualifiers: wanted });
+    if (r) inVersion.push(r);
   }
-  if (inVersion.length > 0) return { secid_query: input, status: "found", results: inVersion };
+  const found = inVersion.filter((x) => x.status === "found");
+  if (found.length > 0) return { secid_query: input, status: "found", results: found.flatMap((x) => x.results) };
+  if (inVersion.length > 0) return inVersion[0];
+
+  const r = await searchBareIdentifier(ctx, query === undefined ? name : `${name}?${query}`, qualifiers);
+  if (!r || r.status !== "found") return null;
   return withVersionMessage({
     ...r,
     secid_query: input,

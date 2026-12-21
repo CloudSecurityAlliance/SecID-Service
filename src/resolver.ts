@@ -358,25 +358,32 @@ function searchWithVersion(
     return related(whole, `"${parsed.subpath}" was not looked up inside "${term.name}": these results are for "${term.name}" as a whole.`);
   }
   const r = search({ ...parsed, version: null });
+  // The qualifiers are about the version asked for, which can differ from its item in language or format.
+  const items = parsed.qualifiers ? search({ ...parsed, version: null, qualifiers: null }) : r;
+  const inVersion = itemsInVersion(items.results, parsed.version, { [parsed.type!]: typeRegistry }, parsed);
+  if (inVersion) return inVersion;
   if (!isHit(r)) return r;
-  return (
-    itemsInVersion(r.results, parsed.version, { [parsed.type!]: typeRegistry }, parsed) ??
-    related(r, unknownVersionNote(parsed.version, parsed.name!))
-  );
+  return related(r, unknownVersionNote(parsed.version, parsed.name!));
 }
 
-/** The items a search found, in the version asked for, where an item has version children. Null when none does. */
+/**
+ * The items a search found, in the version asked for, where an item has version
+ * children. Null when none knows the version. A version that exists but that the
+ * qualifiers exclude gives the answer that says so.
+ */
 export function itemsInVersion(
   results: ResultEntry[],
   version: string,
   registry: Registry,
   asked: Pick<ParsedSecID, "raw" | "qualifiers">
 ): ResolveResponse | null {
-  const found = results
+  const known = results
     .filter((r) => r.secid.includes("#"))
-    .map((r) => resolve({ ...parseSecID(`${r.secid}@${version}`, registry), raw: asked.raw, qualifiers: asked.qualifiers }, registry))
-    .filter((r) => r.status === "found");
-  return found.length > 0 ? mergeResponses(found) : null;
+    .map((r) => ({ ...parseSecID(`${r.secid}@${version}`, registry), raw: asked.raw, qualifiers: null }))
+    .filter((p) => resolve(p, registry).status === "found")
+    .map((p) => resolve({ ...p, qualifiers: asked.qualifiers }, registry));
+  const found = known.filter((r) => r.status === "found");
+  return found.length > 0 ? mergeResponses(found) : (known[0] ?? null);
 }
 
 /** One answer from several, with the best status. A single one is kept exactly as it is. */
