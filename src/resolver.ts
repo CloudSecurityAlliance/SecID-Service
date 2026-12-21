@@ -892,8 +892,8 @@ const MAX_NAMED_VERSIONS = 3;
  * The version asked for does not have the item: describe that version, and name the
  * versions that do have the id, latest first (SecID ADR-019). Their item is not
  * returned: publishers reuse ids for other items, so it can be another control
- * (ADR-015). Only versions that list their ids are named, because a pattern shows
- * the form of an id and not that it exists.
+ * (ADR-015). Only versions that list their ids are named: a pattern such as
+ * `^[A-Z]{3}-\d+$` shows the form of an id and not that it exists.
  */
 function itemNotInVersion(
   query: string,
@@ -1026,10 +1026,17 @@ function tableUrl(node: MatchNode, id: string): string | undefined {
   return typeof entry === "string" ? entry : entry?.url;
 }
 
-/** The registry names this item, in a table or a list, and not only the form of its id. */
+/** A pattern that spells out its ids, as `^CWE-(?:79|89)$` does: no classes, wildcards or repetition. */
+function spellsOutIds(pattern: string): boolean {
+  const rest = pattern.replace(/^\(\?i\)/, "").replace(/\\[^A-Za-z0-9]/g, "");
+  return !/[\\.+*[{]/.test(rest);
+}
+
+/** The registry names this item, in a table, a list or its pattern, and not only the form of its id. */
 function namesItem(node: MatchNode, id: string): boolean {
   const known = node.data?.known_values;
-  return !!tableUrl(node, id) || (Array.isArray(known) ? known.includes(id) : !!known && Object.hasOwn(known, id));
+  return !!tableUrl(node, id) || (Array.isArray(known) ? known.includes(id) : !!known && Object.hasOwn(known, id)) ||
+    (node.patterns ?? []).some((p) => spellsOutIds(p) && matchesAnyPattern([p], id));
 }
 
 /** The one version a source calls current. Null when it names none, or several. */

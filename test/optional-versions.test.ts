@@ -266,6 +266,18 @@ describe("the version of its source an item comes from (#89)", () => {
       expect(none).toMatchObject({ status: "related", message: 'Item "none" not found in version rev3.', results: old.results });
     }
   });
+  it("counts a pattern that spells out its ids as a list, and no other pattern (#96)", () => {
+    expect(local(`${scoped}@4.19#CWE-1448`).message).toContain(`Listed in 5.0: ${scoped}@5.0#CWE-1448.`);
+    const reg = make(["current", "withdrawn"]);
+    const node = reg.control["test.example"].match_nodes[0];
+    const item = node.children!.find((c) => c.patterns[0] === "^rev2$")!.children![0];
+    const named = (pattern: string, id: string) => {
+      Object.assign(item, { patterns: [pattern], data: {} });
+      return ask(`test.example/req@rev3#${id}`, reg).message!.includes("Listed in rev2");
+    };
+    for (const p of ["^A-1$", "(?i)^a-(?:1|2)$", "^A-1(?:\\.1)?$", "^A-1(?:\\(2\\))?$"]) expect(named(p, "A-1"), p).toBe(true);
+    for (const p of ["^A-\\d$", "^A-[0-9]$", "^A-.$", "^A-1+$", "^A-1*$", "^A-1{1}$", "^\\w-1$"]) expect(named(p, "A-1"), p).toBe(false);
+  });
   it("describes a version that has no metadata (#96)", () => {
     const reg = make(["current", "withdrawn"], true);
     delete (reg.control["test.example"].match_nodes[0].children!.find((c) => c.patterns[0] === "^rev3$") as Partial<MatchNode>).data;
