@@ -294,6 +294,11 @@ function searchWithVersion(
   const isHit = (r: ResolveResponse) => r.status === "found" || r.status === "corrected";
   const whole = search({ ...parsed, name: `${parsed.name}@${parsed.version}`, version: null });
   if (isHit(whole)) return whole;
+  // The version exists and only the qualifiers exclude it: keep that answer
+  // instead of saying the version was not found.
+  if (parsed.qualifiers && isHit(search({ ...parsed, name: `${parsed.name}@${parsed.version}`, version: null, qualifiers: null }))) {
+    return whole;
+  }
 
   const r = search({ ...parsed, version: null });
   if (!isHit(r)) return r;

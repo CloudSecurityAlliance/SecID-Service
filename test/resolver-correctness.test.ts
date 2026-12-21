@@ -595,6 +595,33 @@ describe("a search with a version and no source", () => {
     }
   );
 
+  it.each(["secid:reference/900-1@rev1", "secid:reference/test.example/900-1@rev1"])(
+    "%s keeps the qualifier failure when a qualifier excludes that version",
+    (q) => {
+      const r = run(`${q}?content_type=application/x-none`);
+      expect(["found", "corrected"]).not.toContain(r.status);
+      expect(r.message ?? "").not.toContain("which was not found");
+      expect(secids(r)).not.toContain("secid:reference/test.example/sp#900-1");
+    }
+  );
+
+  it("reads the global index once for both forms of the term", async () => {
+    const kv = env.secid_REGISTRY!;
+    const keys: string[] = [];
+    const counting = new Proxy(kv, {
+      get(target, prop) {
+        const value = Reflect.get(target, prop);
+        if (typeof value !== "function") return value;
+        return (...args: unknown[]) => {
+          if (prop === "get") keys.push(String(args[0]));
+          return value.apply(target, args);
+        };
+      },
+    }) as typeof kv;
+    await resolveFromKV(counting, "secid:reference/no-such-item-zz@rev1");
+    expect(keys.filter((k) => k === "secid:*")).toHaveLength(1);
+  });
+
   it("an unknown item with a version is still not_found", () => {
     expect(run("secid:reference/900-9@rev1").status).toBe("not_found");
   });
