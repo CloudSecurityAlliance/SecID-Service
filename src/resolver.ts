@@ -334,7 +334,7 @@ function searchWithVersion(
   if (hits.length > 0) return mergeResponses(hits);
   // The version exists and only the qualifiers exclude it: keep that answer
   // instead of saying the version was not found.
-  if (parsed.qualifiers && isHit(search({ ...term, qualifiers: null }))) return whole;
+  if (parsed.qualifiers && !isHit(whole) && isHit(search({ ...term, qualifiers: null }))) return whole;
   if (sources.length > 0) return mergeResponses(sources);
 
   const related = (r: ResolveResponse, note: string): ResolveResponse => ({

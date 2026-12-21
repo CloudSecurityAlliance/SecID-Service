@@ -622,8 +622,8 @@ describe("a search with a version and no source", () => {
     expect(keys.filter((k) => k === "secid:*")).toHaveLength(1);
   });
 
-  it("a versioned item with a subpath is not reported as found", () => {
-    const r = run("secid:reference/900-1@rev1#nonsense");
+  it.each(["", "?lang=en"])("a versioned item with a subpath is not reported as found (%s)", (qualifier) => {
+    const r = run(`secid:reference/900-1@rev1#nonsense${qualifier}`);
     expect(r.status).toBe("related");
     expect(r.message).toContain('"nonsense" was not looked up');
     expect(secids(r)).toEqual(["secid:reference/test.example/sp#900-1@rev1"]);
