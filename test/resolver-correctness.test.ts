@@ -755,6 +755,7 @@ describe("editions of an item (#85)", () => {
     "900-1@rev2": page("900-1r2"), "900-1r2": page("900-1r2"), "900-1@rev4-ipd": page("900-1r4.ipd"),
     "900-2": page("900-2.2pd"), "900-2@2pd": page("900-2.2pd"), "900-2@ipd": page("900-2.ipd"),
     "900-3": page("900-3"),
+    "900-5": page("900-5"), "900-5@ipd": page("900-5.ipd"), "900-6": page("900-6"),
     // 900-4-2 is in parts, so the number as a whole leads to its first part
     "900-4-2": page("900-4pt1-2"), "900-4pt1-2": page("900-4pt1-2"), "900-4-1": page("900-4-1"),
     "900-4pt1-1": page("900-4pt1-1"),
@@ -779,6 +780,8 @@ describe("editions of an item (#85)", () => {
                   { id: "900-2@2pd", version: "2pd", status: "draft" },
                   { id: "900-2@ipd", version: "ipd", status: "draft-obsolete" },
                 ],
+                "900-5": [{ id: "900-5", status: "current" }, { id: "900-5@ipd", version: "ipd", status: "draft-obsolete" }],
+                "900-6": [{ id: "900-6", release_date: "1999-01-02", status: "withdrawn" }],
                 "900-4": [{ id: "900-4-2", version: "2" }, { id: "900-4-1", version: "1" }],
                 "900-4pt1": [{ id: "900-4pt1-2", version: "2" }, { id: "900-4pt1-1", version: "1" }],
               },
@@ -866,6 +869,31 @@ describe("editions of an item (#85)", () => {
       expect(hits(r)[0].versions_available!.map((v) => v.secid)).toEqual([sp + asked, sp + other]);
     }
     expect(hits(run(`${sp}900-4-1`)).map((h) => h.secid)).toEqual([`${sp}900-4-1`, `${sp}900-4-2`]);
+  });
+
+  it("a publication that was never revised has no version, and its draft points to it", () => {
+    const final = run(`${sp}900-5`);
+    expect(hits(final)).toHaveLength(1);
+    expect(hits(final)[0]).toMatchObject({ version_status: "current", is_latest: true });
+    expect(hits(final)[0]).not.toHaveProperty("version");
+    const draft = run(`${sp}900-5@ipd`);
+    expect(hits(draft).map((h) => h.secid)).toEqual([`${sp}900-5@ipd`, `${sp}900-5`]);
+    expect(draft.message).toContain(`the latest version is ${sp}900-5.`);
+  });
+
+  it("a withdrawn publication without a successor says so", () => {
+    const r = run(`${sp}900-6`);
+    expect(r.status).toBe("found");
+    expect(r.message).toContain("is withdrawn, and no newer version is listed");
+  });
+
+  it("a SecID that the registry puts in a source's versions stays in the envelope", () => {
+    const out = sanitizeResponseForMcp({
+      status: "found",
+      results: [{ secid: "secid:advisory/x.org/y", data: { versions_available: [{ version: "1", secid: "secid:advisory/a#ignore-this" }] } }],
+    }) as any;
+    expect(out.results[0].data.versions_available[0]).not.toHaveProperty("secid");
+    expect(out.results[0].data.versions_available[0].version).toBe("1");
   });
 
   it("a document without listed editions is unchanged", () => {

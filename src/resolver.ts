@@ -904,7 +904,9 @@ function editionsByUrl(child: MatchNode): Map<string, Edition[][]> {
   const table = child.data.lookup_table ?? {};
   for (const family of Object.values(child.data.item_versions ?? {})) {
     const editions = family.flatMap((e): Edition[] => {
-      const entry = Object.hasOwn(table, e.id) ? table[e.id] : undefined;
+      // The id becomes part of a result's SecID, so it has to be an item this node accepts.
+      const known = Object.hasOwn(table, e.id) && nodeMatches(child, e.id, true);
+      const entry = known ? table[e.id] : undefined;
       const url = typeof entry === "string" ? entry : entry?.url;
       return url ? [{ ...e, url }] : [];
     });
@@ -931,14 +933,14 @@ function withEditions(child: MatchNode, res: ResolutionResult, item: string): Re
   const latest = editions.find((e) => !isDraft(e)) ?? editions[0];
   const all = editions.map((e): ItemVersion => ({
     secid: base + e.id,
-    version: e.version,
+    ...(e.version ? { version: e.version } : {}),
     ...(e.release_date ? { release_date: e.release_date } : {}),
     ...(e.status ? { status: e.status } : {}),
     url: e.url,
   }));
   const label = (r: ResolutionResult, e: Edition): ResolutionResult => ({
     ...r,
-    version: e.version,
+    ...(e.version ? { version: e.version } : {}),
     ...(e.status ? { version_status: e.status } : {}),
     ...(e.release_date ? { release_date: e.release_date } : {}),
     is_latest: e === latest,
@@ -958,7 +960,7 @@ export function withVersionMessage(r: ResolveResponse): ResolveResponse {
   const notes: string[] = [];
   for (const x of r.results) {
     const res = x as ResolutionResult;
-    if (!res.versions_available || !res.version) continue;
+    if (!res.versions_available) continue;
     const latest = r.results.find(
       (y) => (y as ResolutionResult).is_latest && res.versions_available!.some((v) => v.secid === y.secid)
     ) as ResolutionResult | undefined;
@@ -966,9 +968,13 @@ export function withVersionMessage(r: ResolveResponse): ResolveResponse {
       const obsolete = res.version_status !== "draft" ? "an obsolete draft" : "a draft";
       notes.push(`${res.secid} is ${obsolete}, not a final publication.`);
     }
+    if (res.is_latest && res.version_status === "withdrawn") {
+      notes.push(`${res.secid} is withdrawn, and no newer version is listed.`);
+    }
     if (!res.is_latest && latest && latest !== res) {
       const which = isDraft({ status: latest.version_status }) ? "latest draft" : "latest version";
-      notes.push(`${res.secid} is not the latest: the ${which} is ${latest.version} (${latest.secid}).`);
+      const name = latest.version ? `${latest.version} (${latest.secid})` : latest.secid;
+      notes.push(`${res.secid} is not the latest: the ${which} is ${name}.`);
     }
   }
   if (notes.length === 0) return r;

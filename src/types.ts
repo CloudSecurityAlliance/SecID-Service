@@ -113,7 +113,8 @@ export interface MatchNodeData {
 /** One edition of a document, in `item_versions`. A draft has a status that starts with "draft". */
 export interface ItemVersionInfo {
   id: string;
-  version: string;
+  /** Absent for the only edition of a document that was never revised. */
+  version?: string;
   release_date?: string | null;
   status?: string;
 }
@@ -121,7 +122,7 @@ export interface ItemVersionInfo {
 /** One edition as it is listed in a result. */
 export interface ItemVersion {
   secid: string;
-  version: string;
+  version?: string;
   release_date?: string;
   status?: string;
   url: string;
