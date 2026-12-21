@@ -285,6 +285,11 @@ describe("the version of its source an item comes from (#89)", () => {
     expect(ask("test.example/req@rev3#old", reg).message).toBe(
       'Item "old" not found in version rev3. Listed without a version: secid:control/test.example/req#old. It can be from another edition.');
     expect(ask("test.example/req@rev3#other", reg).message).toBe('Item "other" not found in version rev3.');
+    for (const known of [["other"], { other: "Its name" }]) {
+      rev2Branch.children[0].data.known_values = known;
+      expect(ask("test.example/req@rev3#other", reg).message).toContain("Listed in rev2 (withdrawn)");
+      expect(ask("test.example/req@rev3#toString", reg).message).toBe('Item "toString" not found in version rev3.');
+    }
   });
   it("corrects a version written in another case, without a message", () => {
     const r = ask("test.example/req@REV2#same");

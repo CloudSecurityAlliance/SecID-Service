@@ -902,7 +902,7 @@ function itemNotInVersion(
 ): ResolveResponse {
   const item = parsed.subpath!;
   const source = `secid:${parsed.type}/${parsed.namespace}/${extractNameSlug(node, parsed.name ?? undefined)}`;
-  const lists = (children: MatchNode[]) => children.some((c) => c.data?.lookup_table && nodeMatches(c, item, true) && tableUrl(c, item));
+  const lists = (children: MatchNode[]) => children.some((c) => namesItem(c, item) && nodeMatches(c, item, true));
   const having = [...(node.data.versions_available ?? [])]
     .sort((a, b) => Number(isDraft(a)) - Number(isDraft(b)) || (b.release_date ?? "").localeCompare(a.release_date ?? ""))
     .filter(({ version }) => {
@@ -1023,6 +1023,12 @@ function tableUrl(node: MatchNode, id: string): string | undefined {
   const table = node.data?.lookup_table;
   const entry = table && Object.hasOwn(table, id) ? table[id] : undefined;
   return typeof entry === "string" ? entry : entry?.url;
+}
+
+/** The registry names this item, in a table or a list, and not only the form of its id. */
+function namesItem(node: MatchNode, id: string): boolean {
+  const known = node.data?.known_values;
+  return !!tableUrl(node, id) || (Array.isArray(known) ? known.includes(id) : !!known && Object.hasOwn(known, id));
 }
 
 /** The one version a source calls current. Null when it names none, or several. */
