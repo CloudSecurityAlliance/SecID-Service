@@ -22,14 +22,14 @@
     "hono": "^4.7.0"
   },
   "devDependencies": {
-    "@cloudflare/vitest-pool-workers": "^0.12.19",
+    "@cloudflare/vitest-plugin": "^1.13.0",
     "@cloudflare/workers-types": "^4.20250214.0",
     "@playwright/test": "^1.58.2",
     "@types/node": "^22.20.4",
     "dotenv": "^17.3.1",
     "tsx": "^4.19.0",
     "typescript": "^5.7.0",
-    "vitest": "~3.2.0",
+    "vitest": "~4.1.0",
     "wrangler": "^4.0.0"
   }
 }

@@ -151,7 +151,7 @@ Sequential log of decisions for SecID-Service.
 
 **Goal:** Verify the full user experience — website, resolver, explorer, downloads, external links.
 
-**Context:** Vitest with `@cloudflare/vitest-pool-workers` tests the Worker logic in isolation. But the website's interactive resolver (form, example buttons, explorer drill-down) and integration with the live API had no test coverage.
+**Context:** Vitest with `@cloudflare/vitest-pool-workers` (since 2026-12-21 `@cloudflare/vitest-plugin`) tests the Worker logic in isolation. But the website's interactive resolver (form, example buttons, explorer drill-down) and integration with the live API had no test coverage.
 
 **Decision:** Playwright tests in `e2e/` run against the live production site (`SITE_URL` from `.env`). Chromium only, 30s timeout, 1 retry. Separate from vitest (which is scoped to `test/`).
 
