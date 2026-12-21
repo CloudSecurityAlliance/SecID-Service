@@ -523,7 +523,10 @@ closed grammars, and the tool descriptions tell clients that every field is stil
      with digits (`R`, `RC`, `rev`, `alpha`, `beta`, `a`, `b`). Seven registry alias labels
      (`1556-r`, `2020-dsu`, `2021-qdr`, `2023-ndr`, `2024-nds`, `2025-ndr`, `2025-qdr`) moved into
      the envelope when the grammar was tightened in round 3;
-   - the result's own resolver-built `secid`, with no whitespace.
+   - the result's own resolver-built `secid`, with no whitespace. Amended 2026-12-21 (#99): except in an item of NIST's AI
+     RMF, such as `GOVERN 1.1`. NIST prints these ids with a space, and SecID copies ids as printed. The four function
+     names are listed, so the value cannot carry prose; a rule for any word was rejected because it would let `Ignore 1`
+     through. Ids with `](`, such as `AC-3(3)[6](a)`, stay in the envelope, because Markdown shows them as links.
 
    Everything else moves to the envelope: free-form registry values (examples, word labels,
    namespaces, patterns, schema references, ...) and caller echoes (`secid_query`, feedback's

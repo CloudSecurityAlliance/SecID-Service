@@ -296,11 +296,15 @@ const VERSION_RE = re(
 const HOST = "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*";
 const URL_REST = `(?:[A-Za-z0-9\\-._~:/?#\\[\\]@!$&'()*+,;=%]|${NON_ASCII_NON_WS}|\\{[A-Za-z_][A-Za-z0-9_]{0,31}\\})*`;
 const URL_RE = re(`[Hh][Tt][Tt][Pp][Ss]?://${HOST}(?::[0-9]{1,5})?(?:[/?#]${URL_REST})?`);
-// The parts of a resolver-built SecID. No whitespace anywhere. Brackets only
-// around one letter or a short number, as in NIST's 3.1.1[a] and
-// A.03.01.01.ODP[01], and never before "(", which would make a Markdown link.
+// The parts of a resolver-built SecID. Brackets only around one letter or a
+// short number, as in NIST's 3.1.1[a] and A.03.01.01.ODP[01], and never before
+// "(", which would make a Markdown link: 46 ids of SP 800-53A Rev. 4, such as
+// AC-3(3)[6](a), therefore stay in the envelope (#99). No whitespace, but for
+// the items of NIST's AI RMF, such as GOVERN 1.1 (NUMBERED_RE). Its four function
+// names are listed, because any word would let "Ignore 1" through.
 const SECID_PATH_RE = re(`(?:[A-Za-z0-9()+,\\-./_~]|${NON_ASCII_NON_WS})+`);
 const SECID_PART_RE = re(`(?:[A-Za-z0-9#&()./:@_\\-]|\\[(?:[a-z]|[0-9]{1,3})\\](?!\\()|${NON_ASCII_NON_WS})+`);
+const NUMBERED_RE = re("(?:GOVERN|MAP|MEASURE|MANAGE|Govern|Map|Measure|Manage) [0-9]{1,2}(?:\\.[0-9]{1,2})?");
 
 export const SECID_TYPES_FOR_SANITIZER = [
   "advisory", "weakness", "ttp", "control", "capability", "methodology", "disclosure", "regulation", "entity", "reference",
@@ -347,8 +351,8 @@ function codePoints(s: string): number {
 /**
  * A SecID as the resolver builds it for a result: `secid:<type>`, optional
  * `/<namespace>/<name>`, optional `@<version>`, optional `#<item>`, with no
- * whitespace anywhere. (A caller's item text with spaces makes the whole
- * SecID move into the envelope.)
+ * whitespace, except in an item such as `GOVERN 1.1`. (A caller's item text
+ * with other spaces makes the whole SecID move into the envelope.)
  */
 export function isResultSecid(s: string): boolean {
   if (codePoints(s) > MAX_SECID_CHARS || !s.startsWith("secid:")) return false;
@@ -372,6 +376,7 @@ export function isResultSecid(s: string): boolean {
     const path = rest.slice(slash + 1);
     if (codePoints(path) > MAX_SECID_PATH_CHARS || !SECID_PATH_RE.test(path)) return false;
   }
+  if (item !== null && NUMBERED_RE.test(item)) item = null;
   for (const part of [version, item]) {
     if (part !== null && (codePoints(part) > MAX_SECID_PART_CHARS || !SECID_PART_RE.test(part))) return false;
   }
