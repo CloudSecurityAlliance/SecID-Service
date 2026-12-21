@@ -881,11 +881,47 @@ function resolveVersioned(
   const versioned = resolveItemVersion(query, parsed, versionChild, versionChild.children, node);
   if (versioned) return versioned;
 
+  return itemNotInVersion(query, parsed, node, versionChild);
+}
+
+/** How many other versions a message names. */
+const MAX_NAMED_VERSIONS = 3;
+
+/**
+ * The version asked for does not have the item: describe that version, and name the
+ * versions that do have the id, latest first (SecID ADR-019). Their item is not
+ * returned: publishers reuse ids for other items, so it can be another control
+ * (ADR-015). Only versions that list their ids are named, because a pattern shows
+ * the form of an id and not that it exists.
+ */
+function itemNotInVersion(
+  query: string,
+  parsed: ParsedSecID,
+  node: MatchNode,
+  asked: MatchNode
+): ResolveResponse {
+  const item = parsed.subpath!;
+  const source = `secid:${parsed.type}/${parsed.namespace}/${extractNameSlug(node, parsed.name ?? undefined)}`;
+  const lists = (children: MatchNode[]) => children.some((c) => c.data?.lookup_table && nodeMatches(c, item, true) && tableUrl(c, item));
+  const having = [...(node.data.versions_available ?? [])]
+    .sort((a, b) => Number(isDraft(a)) - Number(isDraft(b)) || (b.release_date ?? "").localeCompare(a.release_date ?? ""))
+    .filter(({ version }) => {
+      const branch = versionChildren(node).find((c) => matchesAnyPattern(c.patterns, version));
+      return branch !== asked && lists(branch?.children ?? []);
+    })
+    .map(({ version, status }) => `${version}${status ? ` (${status})` : ""}: ${source}@${version}#${item}`);
+  const more = having.length > MAX_NAMED_VERSIONS ? `; and ${having.length - MAX_NAMED_VERSIONS} more` : "";
+  let where = "";
+  if (having.length > 0) {
+    where = ` Listed in ${having.slice(0, MAX_NAMED_VERSIONS).join("; ")}${more}. The same id can mean something else there.`;
+  } else if (!node.data.version_required && lists(itemChildren(node))) {
+    where = ` Listed without a version: ${source}#${item}. It can be from another edition.`;
+  }
   return response(
     query,
     "related",
-    [],
-    `Item "${parsed.subpath}" not found in version ${parsed.version}.`
+    resolveVersioned(query, { ...parsed, subpath: null }, node).results,
+    `Item "${item}" not found in version ${parsed.version}.${where}`
   );
 }
 
