@@ -197,6 +197,10 @@ describe("the version of its source an item comes from (#89)", () => {
     expect(flat.results[0]).not.toHaveProperty("version");
     expect(flat.message).toBe(
       "The registry does not check whether version rev2 (withdrawn) has this id. The latest version is rev3 (secid:control/test.example/req@rev3).");
+    // The only sign that the item was not checked, so a corrected spelling keeps it
+    for (const q of ["req@r2", "req@REV2", "reqr2"]) {
+      expect(ask(`test.example/${q}#same`, reg), q).toMatchObject({ status: "corrected", message: flat.message });
+    }
     expect(ask("test.example/req@rev3#same", reg).message).toBeUndefined();
     expect(ask("test.example/req#same", reg).message).toBeUndefined();
   });

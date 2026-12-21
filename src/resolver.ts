@@ -664,11 +664,16 @@ function resolveVersionMismatch(
   return asCorrected(r);
 }
 
-/** Mark a successful resolution as corrected, dropping any message. */
+/**
+ * Mark a successful resolution as corrected. The message is dropped when the results
+ * say the same (`is_latest`), and kept when it is all there is: an item that was not
+ * checked against the version asked for.
+ */
 function asCorrected(r: ResolveResponse): ResolveResponse {
   if (r.status !== "found" && r.status !== "corrected") return r;
-  const { message: _message, ...rest } = r;
-  return { ...rest, status: "corrected" };
+  const { message, ...rest } = r;
+  const unchecked = message?.startsWith(NOT_CHECKED);
+  return { ...rest, status: "corrected", ...(unchecked ? { message } : {}) };
 }
 
 /** Version-required source queried with a version it does not have. */
@@ -1045,6 +1050,8 @@ function lacksItem(branch: MatchNode | undefined, item: string): boolean {
   return children.length > 0 && children.every((c) => c.data?.lookup_table && !c.data.url && !tableUrl(c, item));
 }
 
+const NOT_CHECKED = "The registry does not check whether";
+
 /** In words, for a named source: the item is not from the latest version. */
 function olderVersionNote(results: ResultEntry[], parsed: ParsedSecID, node: MatchNode): string | undefined {
   const current = currentVersion(node);
@@ -1055,7 +1062,7 @@ function olderVersionNote(results: ResultEntry[], parsed: ParsedSecID, node: Mat
     // Items that are not listed per version: the version asked for was not checked.
     const asked = parsed.version && (node.data.versions_available ?? []).find((v) => v.version === parsed.version);
     if (!asked || asked === current || results.some((r) => "version" in r)) return undefined;
-    return `The registry does not check whether version ${asked.version}${asked.status ? ` (${asked.status})` : ""} has this id. The latest version is ${current.version} (${source}@${current.version}).`;
+    return `${NOT_CHECKED} version ${asked.version}${asked.status ? ` (${asked.status})` : ""} has this id. The latest version is ${current.version} (${source}@${current.version}).`;
   }
   if (!older) {
     // The item can be from an edition that has no version in the registry, or on a live
