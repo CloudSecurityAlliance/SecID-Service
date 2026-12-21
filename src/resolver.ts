@@ -1141,7 +1141,8 @@ function noteNotInUse(child: MatchNode, res: ResolutionResult, item: string): vo
   const known = child.data.known_values;
   const text = known && !Array.isArray(known) && Object.hasOwn(known, item) ? known[item] : undefined;
   const version = res.version ? ` in version ${res.version}` : "";
-  res.note = `No longer in use${version}. ${text ? `The registry says: "${text}"` : "Its page says where it went."}`;
+  // Without a text, no word on where it went: a withdrawn item can have no successor.
+  res.note = `No longer in use${version}.${text ? ` The registry says: "${text}"` : ""}`;
 }
 
 // ── Editions of an Item ──

@@ -153,7 +153,7 @@ describe("the version of its source an item comes from (#89)", () => {
     node.children!.find((c) => c.description === "rev3")!.children!.push(...nodes());
     const note = (r: ResolveResponse) => r.results.map((x) => ("note" in x ? x.note : undefined));
     const moved = 'No longer in use in version rev3. The registry says: "Moved to new"';
-    const withdrawn = "No longer in use in version rev3. Its page says where it went.";
+    const withdrawn = "No longer in use in version rev3.";
     for (const at of ["", "@rev3"]) {
       const r = ask(`test.example/req${at}#m`, reg);
       expect(r.status).toBe("found");
