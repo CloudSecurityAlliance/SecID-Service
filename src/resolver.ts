@@ -9,10 +9,13 @@ import type {
   MatchNodeData,
   VariableDefinition,
   LookupTableEntry,
+  ItemVersion,
+  ItemVersionInfo,
   ResultEntry,
 } from "./types";
 import { SECID_TYPES } from "./types";
 import { matchesNamespaceIdentity } from "./identity";
+import { parseSecID } from "./parser";
 
 // ReDoS runtime bound. Registry-authored patterns (patterns[], variables.*.extract)
 // run against attacker-controlled input via JS RegExp — no RE2, no timeout.
@@ -25,6 +28,13 @@ export const MAX_REGEX_INPUT_CHARS = 256;
 // ── Main Entry Point ──
 
 export function resolve(
+  parsed: ParsedSecID,
+  registry: Registry
+): ResolveResponse {
+  return withVersionMessage(resolveParsed(parsed, registry));
+}
+
+function resolveParsed(
   parsed: ParsedSecID,
   registry: Registry
 ): ResolveResponse {
@@ -66,6 +76,7 @@ export function resolve(
     return searchWithVersion(
       parsed,
       (p) => typeScopedSearch(query, p, typeRegistry),
+      typeRegistry,
       searchSourceVersion(query, parsed, typeRegistry)
     );
   }
@@ -200,7 +211,7 @@ function resolveWithName(
   const matchedNode = findMatchingNode(ns.match_nodes, parsed.name!);
 
   if (!matchedNode && parsed.version) {
-    return searchWithVersion(parsed, (p) => resolveWithName(query, p, ns, typeRegistry));
+    return searchWithVersion(parsed, (p) => resolveWithName(query, p, ns, typeRegistry), typeRegistry);
   }
 
   if (!matchedNode) {
@@ -321,6 +332,7 @@ function searchSourceVersion(
 function searchWithVersion(
   parsed: ParsedSecID,
   search: (parsed: ParsedSecID) => ResolveResponse,
+  typeRegistry: Record<string, RegistryNamespace>,
   sources: ResolveResponse[] = []
 ): ResolveResponse {
   if (!parsed.version) return search(parsed);
@@ -346,9 +358,36 @@ function searchWithVersion(
     return related(whole, `"${parsed.subpath}" was not looked up inside "${term.name}": these results are for "${term.name}" as a whole.`);
   }
   const r = search({ ...parsed, version: null });
+  // The qualifiers are about the version asked for, which can differ from its item in language or format.
+  const items = parsed.qualifiers ? search({ ...parsed, version: null, qualifiers: null }) : r;
+  const inVersion = itemsInVersion(items.results, parsed.version, { [parsed.type!]: typeRegistry }, parsed);
+  if (inVersion) {
+    return parsed.subpath && isHit(inVersion)
+      ? related(inVersion, `"${parsed.subpath}" was not looked up inside "${term.name}": these results are for "${term.name}" as a whole.`)
+      : inVersion;
+  }
   if (!isHit(r)) return r;
-  const note = `You asked for version "${parsed.version}" of "${parsed.name}", which was not found. These results are for "${parsed.name}" without a version and may be a different version: check that it is the one you need before relying on it.`;
-  return related(r, note);
+  return related(r, unknownVersionNote(parsed.version, parsed.name!));
+}
+
+/**
+ * The items a search found, in the version asked for, where an item has version
+ * children. Null when none knows the version. A version that exists but that the
+ * qualifiers exclude gives the answer that says so.
+ */
+export function itemsInVersion(
+  results: ResultEntry[],
+  version: string,
+  registry: Registry,
+  asked: Pick<ParsedSecID, "raw" | "qualifiers">
+): ResolveResponse | null {
+  const known = results
+    .filter((r) => r.secid.includes("#"))
+    .map((r) => ({ ...parseSecID(`${r.secid}@${version}`, registry), raw: asked.raw, qualifiers: null }))
+    .filter((p) => resolve(p, registry).status === "found")
+    .map((p) => resolve({ ...p, qualifiers: asked.qualifiers }, registry));
+  const found = known.filter((r) => r.status === "found");
+  return found.length > 0 ? mergeResponses(found) : (known[0] ?? null);
 }
 
 /** One answer from several, with the best status. A single one is kept exactly as it is. */
@@ -673,6 +712,9 @@ function resolveSubpath(
     if (langMsg) return response(query, "not_found", [], langMsg);
   }
 
+  const versioned = resolveItemVersion(query, parsed, node, itemChildren(node));
+  if (versioned) return versioned;
+
   // Subpath didn't match any child pattern
   return response(
     query,
@@ -772,6 +814,9 @@ function resolveVersioned(
     if (langMsg) return response(query, "not_found", [], langMsg);
   }
 
+  const versioned = resolveItemVersion(query, parsed, versionChild, versionChild.children, node);
+  if (versioned) return versioned;
+
   return response(
     query,
     "related",
@@ -828,7 +873,7 @@ function matchChildrenAndResolve(
         if (!qualifiers?.lang) res.weight += 1;
       }
 
-      results.push(res);
+      results.push(...withEditions(child, res, subpath));
     } else if (child.data.lookup_table) {
       // Child has a lookup_table (and no fallback url template), and subpath was
       // not a key in lookup_table — return available_items as registry data.
@@ -867,13 +912,185 @@ function matchChildrenAndResolve(
   return results;
 }
 
+// ── Editions of an Item ──
+
+/** The answer is about another version, or may be: the caller has to check it. */
+export function unknownVersionNote(version: string, name: string): string {
+  return `You asked for version "${version}" of "${name}", which was not found. These results are for "${name}" without a version and may be a different version: check that it is the one you need before relying on it.`;
+}
+
+interface Edition extends ItemVersionInfo {
+  url: string;
+}
+
+const isDraft = (e: { status?: string }) => e.status?.startsWith("draft") ?? false;
+
+/**
+ * What an edition's id may look like: a publication number, with a letter, part or
+ * volume and an edition (800-53@rev5, 800-63B-4, 800-57pt1@rev6-ipd, 8011v1).
+ *
+ * MCP output shows a result's SecID as a closed value. These ids come from the
+ * registry and nobody asked for them, so they must not be able to carry words
+ * (AGENTS.md rule 2). An id in another form is left out; widening this needs the
+ * same reason as widening a grammar in sanitize.ts.
+ */
+export const EDITION_ID_RE =
+  /^[0-9]{1,5}(?:-[0-9]{1,5})?[A-Z]?(?:(?:pt|v|sup)[0-9]{1,3})?(?:-(?:[0-9]{1,3}|add))?(?:@(?:(?:rev|ver|e)[0-9]{1,4}|rev[a-z])?-?(?:[if0-9]?(?:p|pr|w)d(?:-[0-9])?)?)?$/;
+
+/**
+ * The editions of the document that `item` names and `url` leads to. Only the
+ * document found is read in full: a node can list hundreds, and a request
+ * starts with a freshly parsed namespace, so there is nothing to cache.
+ */
+function editionsOf(child: MatchNode, url: string, item: string): Edition[] | null {
+  const table = child.data.lookup_table ?? {};
+  const urlOf = (id: string) => {
+    const entry = Object.hasOwn(table, id) ? table[id] : undefined;
+    return typeof entry === "string" ? entry : entry?.url;
+  };
+  const found = Object.entries(child.data.item_versions ?? {}).filter(([, list]) => list.some((e) => urlOf(e.id) === url));
+  if (found.length === 0) return null;
+  // Two documents can share a page: 800-73-5 is in parts, and its first part is 800-73pt1-5. Then the name
+  // decides, also with something in front of it ("SP 800-73"): the document's own, or that of an edition.
+  const [, list] =
+    found.find(([name]) => item.endsWith(name)) ??
+    found.find(([, l]) => l.some((e) => item.endsWith(e.id))) ??
+    found[0];
+  const editions = list.flatMap((e): Edition[] => {
+    const target = urlOf(e.id);
+    return target && EDITION_ID_RE.test(e.id) && nodeMatches(child, e.id, true) ? [{ ...e, url: target }] : [];
+  });
+  return editions.some((e) => e.url === url) ? editions : null;
+}
+
+/**
+ * Say which edition a result is, and add the latest one after it when that is
+ * another (SecID ADR-019). The latest is the newest that is not a draft, or the
+ * newest draft of a document that has nothing else.
+ *
+ * The added result has half the weight, so a client that sorts by weight and
+ * takes the first result still gets the edition that was asked for.
+ */
+function withEditions(child: MatchNode, res: ResolutionResult, item: string): ResolutionResult[] {
+  const editions = editionsOf(child, res.url, item);
+  if (!editions) return [res];
+  const base = res.secid.slice(0, res.secid.length - item.length);
+  const latest = editions.find((e) => !isDraft(e)) ?? editions[0];
+  const all = editions.map((e): ItemVersion => ({
+    secid: base + e.id,
+    ...(e.version ? { version: e.version } : {}),
+    ...(e.release_date ? { release_date: e.release_date } : {}),
+    ...(e.status ? { status: e.status } : {}),
+    url: e.url,
+  }));
+  const label = (r: ResolutionResult, e: Edition): ResolutionResult => ({
+    ...r,
+    ...(e.version ? { version: e.version } : {}),
+    ...(e.status ? { version_status: e.status } : {}),
+    ...(e.release_date ? { release_date: e.release_date } : {}),
+    is_latest: e === latest,
+  });
+  const own = editions.find((e) => e.url === res.url)!;
+  const result = { ...label(res, own), versions_available: all };
+  if (own === latest) return [result];
+  return [
+    result,
+    label({ ...res, secid: base + latest.id, url: latest.url, weight: Math.floor(res.weight / 2) }, latest),
+  ];
+}
+
+/** Tell the caller about drafts and newer editions in words too. A `corrected` response has no message. */
+export function withVersionMessage(r: ResolveResponse): ResolveResponse {
+  if (r.status !== "found" && r.status !== "related") return r;
+  const notes: string[] = [];
+  for (const x of r.results) {
+    const res = x as ResolutionResult;
+    if (!res.versions_available) continue;
+    const latest = r.results.find(
+      (y) => (y as ResolutionResult).is_latest && res.versions_available!.some((v) => v.secid === y.secid)
+    ) as ResolutionResult | undefined;
+    if (isDraft({ status: res.version_status })) {
+      const obsolete = res.version_status !== "draft" ? "an obsolete draft" : "a draft";
+      notes.push(`${res.secid} is ${obsolete}, not a final publication.`);
+    }
+    if (res.is_latest && res.version_status === "withdrawn") {
+      notes.push(`${res.secid} is withdrawn, and no newer version is listed.`);
+    }
+    if (!res.is_latest && latest && latest !== res) {
+      const which = isDraft({ status: latest.version_status }) ? "latest draft" : "latest version";
+      const name = latest.version ? `${latest.version} (${latest.secid})` : latest.secid;
+      notes.push(`${res.secid} is not the latest: the ${which} is ${name}.`);
+    }
+  }
+  if (notes.length === 0) return r;
+  return { ...r, message: [r.message, ...new Set(notes)].filter(Boolean).join(" ") };
+}
+
+/**
+ * `cve#CVE-2024-1234@2`: an item that no pattern matches as a whole, whose part
+ * before the last "@" is an item. Patterns that contain "@" themselves were tried
+ * first by the caller.
+ *
+ * A version child of the item (REGISTRY-JSON-FORMAT.md, "Item Version Children")
+ * resolves it. Otherwise the version is not known: the item is still returned,
+ * as `related`, with a message that says so.
+ */
+function resolveItemVersion(
+  query: string,
+  parsed: ParsedSecID,
+  node: MatchNode,
+  children: MatchNode[],
+  nameNode?: MatchNode
+): ResolveResponse | null {
+  const at = parsed.subpath!.lastIndexOf("@");
+  if (at < 1 || at === parsed.subpath!.length - 1) return null;
+  const item = parsed.subpath!.slice(0, at);
+  const itemVersion = parsed.subpath!.slice(at + 1);
+  const asked = { ...parsed, subpath: item, itemVersion };
+  const secidOf = (version: string | null, name: string) =>
+    `secid:${parsed.type}/${parsed.namespace}/${name}${parsed.version ? `@${parsed.version}` : ""}#${item}${version ? `@${version}` : ""}`;
+  const name = extractNameSlug(nameNode ?? node, parsed.name ?? undefined);
+
+  const wanted = parsed.qualifiers?.lang;
+  const exact: ResultEntry[] = [];
+  let noLang: string | null = null;
+  for (const child of children) {
+    if (!nodeMatches(child, item, true)) continue;
+    for (const v of child.children ?? []) {
+      if (!nodeMatches(v, itemVersion, true)) continue;
+      // A version is in its item's languages unless it says otherwise.
+      const lang = v.data.lang ?? child.data.lang;
+      const inLang = lang ? { ...v, data: { ...v.data, lang } } : v;
+      if (wanted && lang && !lang.available.includes(wanted)) {
+        noLang ??= buildLangNotFoundMessage([inLang], itemVersion, wanted);
+        continue;
+      }
+      const url = resolveChildUrl(inLang, item, node, parsed.qualifiers, itemVersion);
+      if (!url) continue;
+      const res: ResolutionResult = { secid: secidOf(itemVersion, name), weight: v.weight, url, version: itemVersion };
+      if (v.data.content_type) res.content_type = v.data.content_type;
+      addFormatMetadata(res, v.data);
+      if (lang) res.lang = wanted ?? lang.default;
+      exact.push(res);
+    }
+  }
+  if (exact.length === 0 && noLang) return response(query, "not_found", [], noLang);
+  const results = exact.length > 0 ? exact : matchChildrenAndResolve(children, item, asked, node, nameNode);
+  if (results.length === 0) return null;
+  const filtered = applyQualifierFilters(results, parsed.qualifiers);
+  if (filtered === null) return qualifierNotFoundResponse(query, results, parsed.qualifiers!);
+  if (exact.length > 0) return response(query, "found", filtered);
+  return response(query, "related", filtered, unknownVersionNote(itemVersion, item));
+}
+
 // ── URL Resolution for a Child Node ──
 
 function resolveChildUrl(
   child: MatchNode,
   subpath: string,
   parentNode: MatchNode,
-  qualifiers?: Record<string, string> | null
+  qualifiers?: Record<string, string> | null,
+  itemVersion?: string
 ): string | null {
   // Per REGISTRY-JSON-FORMAT.md (#177): if a node has both lookup_table and url,
   // lookup_table takes priority for IDs it contains; url is the fallback for
@@ -914,6 +1131,7 @@ function resolveChildUrl(
   variables["id"] = subpath;
   variables["id_lower"] = subpath.toLowerCase();
   variables["id_upper"] = subpath.toUpperCase();
+  if (itemVersion !== undefined) variables["item_version"] = itemVersion;
 
   return buildUrl(urlTemplate, variables);
 }
@@ -1119,7 +1337,7 @@ function namespaceScopedSearch(
           res.lang = langCode;
           if (!parsed.qualifiers?.lang) res.weight += 1;
         }
-        results.push(res);
+        results.push(...withEditions(child, res, identifier));
       } else {
         results.push({
           secid,
@@ -1228,7 +1446,7 @@ function typeScopedSearch(
           if (child.data.lang) {
             res.lang = parsed.qualifiers?.lang ?? child.data.lang.default;
           }
-          results.push(res);
+          results.push(...withEditions(child, res, identifier));
         } else {
           // Same shape as matchChildrenAndResolve: the note often carries the
           // only guidance for a URL-less item (where to look it up instead).

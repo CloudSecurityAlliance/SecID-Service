@@ -68,7 +68,7 @@ const S = (check: (x: string) => boolean): Validator => (v) => typeof v === "str
 const V = {
   resultSecid: S(resultSecid),
   url: S((x) => x.length <= 2048 && URL_RE.test(x)),
-  version: S((x) => x.length <= 32 && /^[vV]?[0-9]{1,8}(?:[._-][0-9]{1,8}){0,5}(?:R[0-9]{1,4}|[._-]?(?:RC|rc|rev|alpha|beta|a|b)[0-9]{1,4})?$/.test(x)),
+  version: S((x) => x.length <= 32 && /^(?:(?:(?:rev|ver|e)[0-9]{1,4}|rev[a-z])(?:-[if0-9]?(?:p|pr|w)d(?:-[0-9])?)?|(?:[0-9]{1,4}-)?[if0-9]?(?:p|pr|w)d(?:-[0-9])?|[vV]?[0-9]{1,8}(?:[._-][0-9]{1,8}){0,5}(?:R[0-9]{1,4}|[._-]?(?:RC|rc|rev|alpha|beta|a|b)[0-9]{1,4})?)$/.test(x)),
   date: S((x) => /^[0-9]{4}(?:-[0-9]{2}(?:-[0-9]{2})?)?$/.test(x)),
   mime: S((x) => /^(?:application|audio|font|image|message|model|multipart|text|video)\/[a-z0-9][a-z0-9.+-]{0,62}$/.test(x)),
   lang: S((x) => /^[a-z]{2,3}$/.test(x)),
@@ -81,7 +81,7 @@ const V = {
   subtype: S(set("audit-certification", "classification", "consortium", "coordinator", "digital-forensics", "glossary",
     "incident", "incident-management", "mapping", "psirt", "risk-management", "scoring", "security-testing", "strategy",
     "supply-chain", "threat-modeling", "vulnerability-management")),
-  versionStatus: S(set("active", "current", "deprecated", "draft", "effective", "historical", "superseded", "withdrawn")),
+  versionStatus: S(set("active", "current", "deprecated", "draft", "draft-obsolete", "effective", "historical", "superseded", "withdrawn")),
   namespaceStatus: S(set("proposed", "draft", "pending", "published")),
   responseStatus: S(set("found", "corrected", "related", "not_found", "error", "received", "rate_limited")),
   feedbackCategory: S(set("missing-namespace", "correction", "suggestion")),
@@ -122,6 +122,8 @@ const URL_ENTRY = O({ type: L(V.urlType), url: L(V.url), format: L(V.urlFormat),
   content_type: L(V.mime), parsability: L(V.parsability), checked: L(V.date) });
 const VERSION = O({ version: L(V.version), release_date: L(V.date), status: L(V.versionStatus),
   aliases: A(O({ label: L(V.version), on_match: L(V.onMatch) })), url: L(V.url), urls: A(URL_ENTRY) });
+const EDITION = O({ secid: L(V.resultSecid), version: L(V.version), release_date: L(V.date), status: L(V.versionStatus),
+  url: L(V.url) });
 const NS = O({ source_count: L(V.num), subtypes: A(L(V.subtype)), country: A(L(V.country)) });
 const DATA = O({
   urls: A(URL_ENTRY), url: L(V.url), versions_available: A(VERSION), version_required: L(V.bool),
@@ -131,7 +133,8 @@ const DATA = O({
   parsability: L(V.parsability), lang: L(V.lang), status: L(V.namespaceStatus),
 });
 const RESULT = O({ secid: L(V.resultSecid), weight: L(V.num), url: L(V.url), content_type: L(V.mime),
-  lang: L(V.lang), parsability: L(V.parsability), data: DATA });
+  lang: L(V.lang), parsability: L(V.parsability), version: L(V.version), version_status: L(V.versionStatus),
+  release_date: L(V.date), is_latest: L(V.bool), versions_available: A(EDITION), data: DATA });
 const TOP = O({ status: L(V.responseStatus), error_id: L(V.uuid), subtypes: A(O({ value: L(V.subtype) })),
   feedback_id: L(V.uuid), category: L(V.feedbackCategory), message: L(V.pointer), results: A(RESULT) });
 const LISTING = O({ type: L(V.secidType), namespaces: A(NS) });

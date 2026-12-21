@@ -3,10 +3,13 @@ import { extractSecIDType, parseQualifiers, parseSecID } from "./parser";
 import {
   applyQualifierFilters,
   isOpenPattern,
+  itemsInVersion,
   MAX_REGEX_INPUT_CHARS,
   qualifierNotFoundResponse,
   resolve,
   toRegExp,
+  unknownVersionNote,
+  withVersionMessage,
 } from "./resolver";
 import { recordDemandMiss, type DemandChannel, type DemandMiss } from "./demand";
 import {
@@ -112,7 +115,9 @@ export async function resolveFromKV(
     const hasSecidPrefix = /^secid:/i.test(input.trimStart());
     if (!hasSecidPrefix && input.trim()) {
       const bareResult = await searchBareIdentifier(ctx, input, capture?.qualifiers);
-      if (bareResult) return bareResult;
+      if (bareResult) return withVersionMessage(bareResult);
+      const otherVersion = await searchBareWithoutVersion(ctx, input, capture?.qualifiers);
+      if (otherVersion) return otherVersion;
       return bareSearchNotFound(input);
     }
 
@@ -221,6 +226,49 @@ export async function resolveFromKV(
   }
 
   return result;
+}
+
+/**
+ * `800-53@rev9` typed on its own: no source or item has that version. Answer with
+ * the term without it, as `related`, like the same search with a type.
+ */
+async function searchBareWithoutVersion(
+  ctx: RegistryContext,
+  input: string,
+  qualifiers?: Record<string, string>
+): Promise<ResolveResponse | null> {
+  const [term, query] = input.trim().split(/\?(.*)/s);
+  const at = term.lastIndexOf("@");
+  if (at < 1 || at === term.length - 1) return null;
+  const name = term.slice(0, at);
+  const version = term.slice(at + 1);
+  const wanted = mergeQualifiers(query === undefined ? null : parseQualifiers(query), qualifiers);
+
+  // Items that have this version. The qualifiers are about the version, so they don't choose the items.
+  const items = (await searchBareIdentifier(ctx, name))?.results ?? [];
+  const inVersion: ResolveResponse[] = [];
+  for (const type of new Set(items.map((x) => extractSecIDType(x.secid)))) {
+    const typeIndex = type && (await ctx.getTypeIndex(type));
+    if (!typeIndex) continue;
+    const ofType = items.filter((x) => extractSecIDType(x.secid) === type);
+    const minimal = buildMinimalRegistry(type, typeIndex);
+    const namespaces = new Set(ofType.flatMap((x) => parseSecID(x.secid, minimal).namespace ?? []));
+    const registry = buildPartialRegistry(type, await ctx.getNamespaces(type, [...namespaces]));
+    const r = itemsInVersion(ofType, version, registry, { raw: input, qualifiers: wanted });
+    if (r) inVersion.push(r);
+  }
+  const found = inVersion.filter((x) => x.status === "found");
+  if (found.length > 0) return { secid_query: input, status: "found", results: found.flatMap((x) => x.results) };
+  if (inVersion.length > 0) return inVersion[0];
+
+  const r = await searchBareIdentifier(ctx, query === undefined ? name : `${name}?${query}`, qualifiers);
+  if (!r || r.status !== "found") return null;
+  return withVersionMessage({
+    ...r,
+    secid_query: input,
+    status: "related",
+    message: unknownVersionNote(version, name),
+  });
 }
 
 /**
