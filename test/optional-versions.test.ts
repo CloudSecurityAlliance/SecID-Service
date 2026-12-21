@@ -194,11 +194,11 @@ describe("the version of its source an item comes from (#89)", () => {
 
     node.children = [{ patterns: ["^same$"], description: "Item", weight: 100, data: {} }];
     const flat = ask("test.example/req@rev2#same", reg);
-    expect(flat.results[0]).toMatchObject(rev2);
+    expect(flat.results[0]).not.toHaveProperty("version");
     expect(flat.message).toBe(
-      "Version rev2 (withdrawn) is not the latest: that is rev3 (secid:control/test.example/req@rev3). The registry does not check which versions of this source have this id.");
-    node.children[0].data.url = "https://test.example/live/{id}";
-    expect(ask("test.example/req@rev2#same", reg).results[0]).not.toHaveProperty("version");
+      "The registry does not check whether version rev2 (withdrawn) has this id. The latest version is rev3 (secid:control/test.example/req@rev3).");
+    expect(ask("test.example/req@rev3#same", reg).message).toBeUndefined();
+    expect(ask("test.example/req#same", reg).message).toBeUndefined();
   });
   it("says when the latest version does not list an item that has no version (#91)", () => {
     const reg = make(["current", "withdrawn"]);
@@ -214,6 +214,8 @@ describe("the version of its source an item comes from (#89)", () => {
     // Only when the latest version has its items in tables
     node.children.find((c) => c.patterns[0] === "^rev3$")!.children!.push({ patterns: ["^x"], description: "Open", weight: 1, data: {} });
     expect(ask("test.example/req#old", reg).message).toBeUndefined();
+    delete (node.children.find((c) => c.patterns[0] === "^rev3$")!.children!.at(-1) as Partial<MatchNode>).data;
+    expect(ask("test.example/req#old", reg).message).toBeUndefined();
   });
   it("accepts a version in the spelling of the publisher (#92)", () => {
     const to = (q: string, version: string) => {
@@ -221,7 +223,7 @@ describe("the version of its source an item comes from (#89)", () => {
       expect([r.status, r.results[0]?.secid], q).toEqual(["corrected", `secid:control/test.example/req@${version}#same`]);
       expect(r.message, q).toBeUndefined();
     };
-    for (const q of ["req@r2", "req@Rev. 2", "req@Revision 2", "req@2", "reqr2", "req-r2", "req Rev. 2", "REQ rev2"]) to(q, "rev2");
+    for (const q of ["req@r2", "req@Rev. 2", "req@Revision 2", "req@2", "reqr2", "req-r2", "req:rev2", "req Rev. 2", "REQ rev2"]) to(q, "rev2");
     to("reqr3", "rev3");
     for (const q of ["req2", "req-2", "req-r9", "req@v2", "reqx-r2", "r2", "req-rev"]) {
       expect(ask(`test.example/${q}#same`).status, q).not.toBe("corrected");

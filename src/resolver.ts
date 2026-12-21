@@ -520,7 +520,7 @@ function respelledVersion(node: MatchNode, asked: string, strict = false): strin
 
 /**
  * A name that is the name of a source followed by one of its versions: `800-53r5`,
- * `800-171 Rev. 3`, `800-63-4`, `csf2.0`. Only when exactly one source and version fit.
+ * `800-171 Rev. 3`, `800-63-4`, `csf2.0`, `27001:2022`. Only when exactly one source and version fit.
  * A bare number needs a separator or a letter before it, so 800-1712 is not 800-171.
  */
 function splitNameAndVersion(ns: RegistryNamespace, name: string): { name: string; version: string } | null {
@@ -530,7 +530,7 @@ function splitNameAndVersion(ns: RegistryNamespace, name: string): { name: strin
   for (let i = Math.max(1, name.length - 20); i < name.length; i++) {
     const tail = name.slice(i);
     if (!versionParts(tail) || (/^\d/.test(tail) && /\d$/.test(name.slice(0, i)))) continue;
-    const head = name.slice(0, i).replace(/[ _.-]$/, "");
+    const head = name.slice(0, i).replace(/[ _.:-]$/, "");
     for (const node of sources) {
       if (!head || !matchesAnyPattern(node.patterns, head)) continue;
       const version = respelledVersion(node, tail, true);
@@ -994,8 +994,7 @@ function currentVersion(node: MatchNode): VersionInfo | null {
  * Say which version of its source an item comes from: the version asked for, or
  * without one, the version whose own copy of the item is what was returned
  * (800-171#3.1.1 is in Rev. 2 only). Without a tree per version the registry does
- * not say which items a version has, so there only an item without a link is
- * labeled, with the version asked for: a link may be to another version's page.
+ * not say which items a version has, so nothing is labeled.
  *
  * Unlike for editions of a document, the latest version's item is not added to the
  * answer: publishers reuse ids for other items (CSA's AICM 1.1 did), so the
@@ -1009,7 +1008,7 @@ function labelSourceVersion(
 ): void {
   const branches = versionChildren(node);
   const url = "url" in res ? res.url : undefined;
-  if (branches.length === 0 && (url || !version)) return;
+  if (branches.length === 0) return;
   const entries = node.data.versions_available ?? [];
   const current = currentVersion(node);
   const branchOf = (v: string) => branches.find((b) => matchesAnyPattern(b.patterns, v));
@@ -1043,7 +1042,7 @@ function labelSourceVersion(
 /** The version has its items in tables, and this is not in them. */
 function lacksItem(branch: MatchNode | undefined, item: string): boolean {
   const children = branch?.children ?? [];
-  return children.length > 0 && children.every((c) => c.data.lookup_table && !c.data.url && !tableUrl(c, item));
+  return children.length > 0 && children.every((c) => c.data?.lookup_table && !c.data.url && !tableUrl(c, item));
 }
 
 /** In words, for a named source: the item is not from the latest version. */
@@ -1052,6 +1051,12 @@ function olderVersionNote(results: ResultEntry[], parsed: ParsedSecID, node: Mat
   const older = results.find((r) => r.is_latest === false && !("versions_available" in r));
   if (!current) return undefined;
   const source = `secid:${parsed.type}/${parsed.namespace}/${extractNameSlug(node, parsed.name ?? undefined)}`;
+  if (versionChildren(node).length === 0) {
+    // Items that are not listed per version: the version asked for was not checked.
+    const asked = parsed.version && (node.data.versions_available ?? []).find((v) => v.version === parsed.version);
+    if (!asked || asked === current || results.some((r) => "version" in r)) return undefined;
+    return `The registry does not check whether version ${asked.version}${asked.status ? ` (${asked.status})` : ""} has this id. The latest version is ${current.version} (${source}@${current.version}).`;
+  }
   if (!older) {
     // The item can be from an edition that has no version in the registry, or on a live
     // page. The registry does not say which, so only what it does know: no label.
@@ -1062,9 +1067,6 @@ function olderVersionNote(results: ResultEntry[], parsed: ParsedSecID, node: Mat
       : undefined;
   }
   const status = older.version_status ? ` (${older.version_status})` : "";
-  if (versionChildren(node).length === 0) {
-    return `Version ${older.version}${status} is not the latest: that is ${current.version} (${source}@${current.version}). The registry does not check which versions of this source have this id.`;
-  }
   return `${older.secid} is from version ${older.version}${status}. The latest version is ${current.version} (${source}@${current.version}), where the same id can be missing or mean something else.`;
 }
 
