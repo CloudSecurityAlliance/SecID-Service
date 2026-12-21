@@ -1031,10 +1031,6 @@ function labelSourceVersion(
       const found = entries.filter((e) => having.some((b) => matchesAnyPattern(b.patterns, e.version)));
       // Versions can share a page, and the registry does not promise an order.
       own = found.length === 1 ? found[0] : found.find((e) => e === current);
-    } else if (current && lacksItem(branchOf(current.version), item) && node.children?.some((c) => tableUrl(c, item) === url)) {
-      // An item of an edition that has no version in the registry.
-      res.is_latest = false;
-      return;
     }
   }
   if (!own) return;
@@ -1044,7 +1040,7 @@ function labelSourceVersion(
   if (current) res.is_latest = own === current;
 }
 
-/** The version lists all its items, and this is not one of them. */
+/** The version has its items in tables, and this is not in them. */
 function lacksItem(branch: MatchNode | undefined, item: string): boolean {
   const children = branch?.children ?? [];
   return children.length > 0 && children.every((c) => c.data.lookup_table && !c.data.url && !tableUrl(c, item));
@@ -1054,10 +1050,16 @@ function lacksItem(branch: MatchNode | undefined, item: string): boolean {
 function olderVersionNote(results: ResultEntry[], parsed: ParsedSecID, node: MatchNode): string | undefined {
   const current = currentVersion(node);
   const older = results.find((r) => r.is_latest === false && !("versions_available" in r));
-  if (!current || !older) return undefined;
+  if (!current) return undefined;
   const source = `secid:${parsed.type}/${parsed.namespace}/${extractNameSlug(node, parsed.name ?? undefined)}`;
-  if (!older.version) {
-    return `${older.secid} is from an older edition. The latest version is ${current.version} (${source}@${current.version}), which does not have this id.`;
+  if (!older) {
+    // The item can be from an edition that has no version in the registry, or on a live
+    // page. The registry does not say which, so only what it does know: no label.
+    const latest = versionChildren(node).find((b) => matchesAnyPattern(b.patterns, current.version));
+    const unlisted = !parsed.version && results.length > 0 && results.every((r) => !("version" in r)) && lacksItem(latest, parsed.subpath!);
+    return unlisted
+      ? `The registry does not list "${parsed.subpath}" in the latest version, ${current.version} (${source}@${current.version}). It can be from an older edition: check that it is the one you need.`
+      : undefined;
   }
   const status = older.version_status ? ` (${older.version_status})` : "";
   if (versionChildren(node).length === 0) {

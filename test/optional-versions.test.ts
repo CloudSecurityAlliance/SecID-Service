@@ -200,18 +200,20 @@ describe("the version of its source an item comes from (#89)", () => {
     node.children[0].data.url = "https://test.example/live/{id}";
     expect(ask("test.example/req@rev2#same", reg).results[0]).not.toHaveProperty("version");
   });
-  it("says that an item of an edition without a version is not in the latest version (#91)", () => {
+  it("says when the latest version does not list an item that has no version (#91)", () => {
     const reg = make(["current", "withdrawn"]);
     const node = reg.control["test.example"].match_nodes[0];
     node.children = node.children!.filter((c) => c.patterns[0] !== "^rev2$");
     const r = ask("test.example/req#old", reg);
-    expect(r.results[0]).toMatchObject({ is_latest: false });
+    expect(r.status).toBe("found");
     expect(r.results[0]).not.toHaveProperty("version");
+    expect(r.results[0]).not.toHaveProperty("is_latest");
     expect(r.message).toBe(
-      "secid:control/test.example/req#old is from an older edition. The latest version is rev3 (secid:control/test.example/req@rev3), which does not have this id.");
-    // Only when the latest version lists all its items
+      "The registry does not list \"old\" in the latest version, rev3 (secid:control/test.example/req@rev3). It can be from an older edition: check that it is the one you need.");
+    expect(ask("test.example/req#new", reg).message).toBeUndefined();
+    // Only when the latest version has its items in tables
     node.children.find((c) => c.patterns[0] === "^rev3$")!.children!.push({ patterns: ["^x"], description: "Open", weight: 1, data: {} });
-    expect(ask("test.example/req#old", reg).results[0]).not.toHaveProperty("is_latest");
+    expect(ask("test.example/req#old", reg).message).toBeUndefined();
   });
   it("accepts a version in the spelling of the publisher (#92)", () => {
     const to = (q: string, version: string) => {
