@@ -975,6 +975,7 @@ function matchChildrenAndResolve(
       }
 
       labelSourceVersion(slugNode, res, subpath, parsed.version);
+      noteNotInUse(child, res, subpath);
       results.push(...withEditions(child, res, subpath));
     } else if (child.data.lookup_table) {
       // Child has a lookup_table (and no fallback url template), and subpath was
@@ -1125,6 +1126,23 @@ function olderVersionNote(results: ResultEntry[], parsed: ParsedSecID, node: Mat
   }
   const status = older.version_status ? ` (${older.version_status})` : "";
   return `${older.secid} is from version ${older.version}${status}. The latest version is ${current.version} (${source}@${current.version}), where the same id can be missing or mean something else.`;
+}
+
+/**
+ * Say that the source no longer uses this number, and where it went. Such an item has
+ * a page and is `found`, so without this it looks like any other item of its version.
+ *
+ * On the result and not in the message: a corrected answer has no message, and a
+ * search has one for many results. The text is the registry's, so MCP output has it
+ * in the envelope, as every field that sanitize.ts does not declare.
+ */
+function noteNotInUse(child: MatchNode, res: ResolutionResult, item: string): void {
+  if (child.data.type !== "moved" && child.data.type !== "withdrawn") return;
+  const known = child.data.known_values;
+  const text = known && !Array.isArray(known) && Object.hasOwn(known, item) ? known[item] : undefined;
+  const version = res.version ? ` in version ${res.version}` : "";
+  // Without a text, no word on where it went: a withdrawn item can have no successor.
+  res.note = `No longer in use${version}.${text ? ` The registry says: "${text}"` : ""}`;
 }
 
 // ── Editions of an Item ──
@@ -1549,6 +1567,7 @@ function namespaceScopedSearch(
           if (!parsed.qualifiers?.lang) res.weight += 1;
         }
         labelSourceVersion(node, res, identifier, null);
+        noteNotInUse(child, res, identifier);
         results.push(...withEditions(child, res, identifier));
       } else {
         results.push({
@@ -1659,6 +1678,7 @@ function typeScopedSearch(
             res.lang = parsed.qualifiers?.lang ?? child.data.lang.default;
           }
           labelSourceVersion(node, res, identifier, null);
+          noteNotInUse(child, res, identifier);
           results.push(...withEditions(child, res, identifier));
         } else {
           // Same shape as matchChildrenAndResolve: the note often carries the

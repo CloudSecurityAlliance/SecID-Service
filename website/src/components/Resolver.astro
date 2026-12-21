@@ -242,6 +242,14 @@
     border-bottom-style: solid;
   }
 
+  /* The source no longer uses this item */
+  .result-note {
+    margin-top: 0.25rem;
+    font-family: var(--font-sans, system-ui, sans-serif);
+    font-size: 0.8rem;
+    font-weight: 600;
+  }
+
   /* Explorer styles */
   .explorer-breadcrumbs {
     display: flex;
@@ -502,6 +510,7 @@
     secid: string;
     weight?: number;
     url?: string;
+    note?: string;
     data?: Record<string, unknown>;
   }
 
@@ -704,6 +713,7 @@
         const copyData: Record<string, unknown> = { secid: r.secid };
         if (r.weight != null) copyData.weight = r.weight;
         if (r.url) copyData.url = r.url;
+        if (r.note) copyData.note = r.note;
         if (r.data) copyData.data = r.data;
         item.appendChild(createCopyButton(copyData));
 
@@ -743,6 +753,14 @@
           link.style.wordBreak = "break-all";
           urlLine.appendChild(link);
           item.appendChild(urlLine);
+        }
+
+        // The source no longer uses this item, and where it went
+        if (r.note) {
+          const noteLine = document.createElement("div");
+          noteLine.className = "result-note";
+          noteLine.textContent = r.note;
+          item.appendChild(noteLine);
         }
 
         // Registry data fields — show all useful data
@@ -1155,6 +1173,13 @@
               link.style.wordBreak = "break-all";
               urlDiv.appendChild(link);
               detail.appendChild(urlDiv);
+            }
+
+            if (r.note) {
+              const p = document.createElement("p");
+              p.className = "result-note";
+              p.textContent = r.note;
+              detail.appendChild(p);
             }
 
             if (r.data) {
