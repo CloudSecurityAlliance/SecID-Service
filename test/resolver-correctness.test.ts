@@ -636,6 +636,27 @@ describe("a search with a version and no source", () => {
     expect(r.message).toContain("2021");
   });
 
+  it("another spelling of a source version stays corrected", async () => {
+    const named = await rest("secid:control/nist.gov/800-53@REV5");
+    const r = await rest("secid:control/800-53@REV5");
+    expect(r.status).toBe("corrected");
+    expect(secids(r)).toEqual(secids(named));
+  });
+
+  it("an exact versioned item is found even when a source has the same name", () => {
+    const both = structuredClone(registry) as unknown as Record<string, Record<string, RegistryNamespace>>;
+    both.reference["test.example"].match_nodes.push({
+      patterns: ["(?i)^900-1$"], description: "A source with the item's number", weight: 100,
+      data: { versions_available: [{ version: "7" }] }, children: [],
+    } as unknown as RegistryNamespace["match_nodes"][number]);
+    const reg = both as unknown as Registry;
+    const at = (v: string) => resolve(parseSecID(`secid:reference/900-1@${v}`, reg), reg);
+    expect(at("rev1").status).toBe("found");
+    expect(secids(at("rev1"))).toEqual(["secid:reference/test.example/sp#900-1@rev1"]);
+    expect(secids(at("7"))).toEqual(["secid:reference/test.example/900-1@7"]);
+    expect(at("99").status).not.toBe("found");
+  });
+
   it("a dot in the version does not make the term a domain", () => {
     expect(parseSecID("secid:reference/900-1@Rev.5", registry)).toMatchObject({
       namespace: null, name: "900-1", version: "Rev.5",

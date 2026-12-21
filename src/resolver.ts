@@ -63,9 +63,10 @@ export function resolve(
 
   // Has name but no namespace → cross-source search across type
   if (!parsed.namespace && parsed.name) {
-    return (
-      searchSourceVersion(query, parsed, typeRegistry) ??
-      searchWithVersion(parsed, (p) => typeScopedSearch(query, p, typeRegistry))
+    return searchWithVersion(
+      parsed,
+      (p) => typeScopedSearch(query, p, typeRegistry),
+      searchSourceVersion(query, parsed, typeRegistry)
     );
   }
 
@@ -282,56 +283,68 @@ function resolveWithName(
 
 /**
  * `secid:weakness/top10@2021`: the term names a source, and the version is the
- * source's own. Answer it exactly as if the namespace had been given, so a
- * version the source has is found and an unknown one lists the known versions.
- * Null when no source of that name knows its versions.
+ * source's own. Each source of that name answers exactly as if its namespace had
+ * been given, so a version it has is found, another spelling is corrected, and an
+ * unknown one lists the known versions. Sources that list no versions are skipped.
  */
 function searchSourceVersion(
   query: string,
   parsed: ParsedSecID,
   typeRegistry: Record<string, RegistryNamespace>
-): ResolveResponse | null {
-  if (!parsed.version || parsed.subpath) return null;
-  const hits: ResultEntry[] = [];
-  let other: ResolveResponse | null = null;
+): ResolveResponse[] {
+  if (!parsed.version || parsed.subpath) return [];
+  const responses: ResolveResponse[] = [];
   for (const [namespace, ns] of Object.entries(typeRegistry)) {
     const node = ns.match_nodes.find((n) => nodeMatches(n, parsed.name!, false));
     if (!node) continue;
     if (!node.data.versions_available?.length && !versionChildren(node).length) continue;
-    const r = resolveWithName(query, { ...parsed, namespace }, ns, typeRegistry);
-    if (r.status === "found" || r.status === "corrected") hits.push(...r.results);
-    else other ??= r;
+    responses.push(resolveWithName(query, { ...parsed, namespace }, ns, typeRegistry));
   }
-  return hits.length > 0 ? response(query, "found", hits) : other;
+  return responses;
 }
 
 /**
  * Search for a term that was parsed as `name@version` without naming a source.
  *
- * An item can carry its version in its identifier (`800-53@rev5`), so the whole
- * term is tried first. Otherwise the item is searched for without the version,
- * and a hit is only `related`: still useful, but the caller has to check that it
- * is the version they need.
+ * Exact answers come first: an item that carries its version in its identifier
+ * (`800-53@rev5`), and sources that have the version (`sources`). Then a source
+ * that knows its versions but not this one. Last, the item without the version,
+ * which is only `related`: still useful, but the caller has to check that it is
+ * the version they need.
  */
 function searchWithVersion(
   parsed: ParsedSecID,
-  search: (parsed: ParsedSecID) => ResolveResponse
+  search: (parsed: ParsedSecID) => ResolveResponse,
+  sources: ResolveResponse[] = []
 ): ResolveResponse {
   if (!parsed.version) return search(parsed);
 
   const isHit = (r: ResolveResponse) => r.status === "found" || r.status === "corrected";
-  const whole = search({ ...parsed, name: `${parsed.name}@${parsed.version}`, version: null });
-  if (isHit(whole)) return whole;
+  const term = { ...parsed, name: `${parsed.name}@${parsed.version}`, version: null };
+  const whole = search(term);
+  const hits = [whole, ...sources].filter(isHit);
+  if (hits.length > 0) return mergeHits(hits);
   // The version exists and only the qualifiers exclude it: keep that answer
   // instead of saying the version was not found.
-  if (parsed.qualifiers && isHit(search({ ...parsed, name: `${parsed.name}@${parsed.version}`, version: null, qualifiers: null }))) {
-    return whole;
-  }
+  if (parsed.qualifiers && isHit(search({ ...term, qualifiers: null }))) return whole;
+  if (sources.length > 0) return sources[0];
 
   const r = search({ ...parsed, version: null });
   if (!isHit(r)) return r;
   const note = `You asked for version "${parsed.version}" of "${parsed.name}", which was not found. These results are for "${parsed.name}" without a version and may be a different version: check that it is the one you need before relying on it.`;
   return { ...r, status: "related", message: r.message ? `${note} ${r.message}` : note };
+}
+
+/** One answer from several: a single one is kept as it is, with its status and message. */
+function mergeHits(hits: ResolveResponse[]): ResolveResponse {
+  if (hits.length === 1) return hits[0];
+  const message = hits.map((r) => r.message).filter(Boolean).join(" ");
+  return {
+    ...hits[0],
+    status: hits.some((r) => r.status === "found") ? "found" : "corrected",
+    results: hits.flatMap((r) => r.results),
+    ...(message ? { message } : {}),
+  };
 }
 
 // ── Version Checking ──
