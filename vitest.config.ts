@@ -14,11 +14,6 @@ export default defineWorkersConfig({
     testTimeout: 30_000,
     poolOptions: {
       workers: {
-        // The tool's rollback of storage after each test fails at random ("Network
-        // connection lost", "Stack underflow"): 3 of 12 runs under load, none of 24
-        // without it (#98). All files seed the same registry, and no test
-        // depends on the rollback.
-        isolatedStorage: false,
         wrangler: { configPath: "./wrangler.toml" },
       },
     },
