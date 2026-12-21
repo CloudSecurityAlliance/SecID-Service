@@ -767,7 +767,7 @@ function resolveSubpath(
       }
       return qualifierNotFoundResponse(query, results, parsed.qualifiers!);
     }
-    return response(query, "found", filtered, itemNotes(filtered, parsed, node, itemChildren(node)));
+    return response(query, "found", filtered, olderVersionNote(filtered, parsed, node));
   }
 
   // Check if subpath matched but lang was unavailable (results empty due to lang skip)
@@ -870,7 +870,7 @@ function resolveVersioned(
       }
       return qualifierNotFoundResponse(query, results, parsed.qualifiers!);
     }
-    return response(query, "found", filtered, itemNotes(filtered, parsed, node, versionChild.children));
+    return response(query, "found", filtered, olderVersionNote(filtered, parsed, node));
   }
 
   // Check if subpath matched but lang was unavailable
@@ -975,6 +975,7 @@ function matchChildrenAndResolve(
       }
 
       labelSourceVersion(slugNode, res, subpath, parsed.version);
+      noteNotInUse(child, res, subpath);
       results.push(...withEditions(child, res, subpath));
     } else if (child.data.lookup_table) {
       // Child has a lookup_table (and no fallback url template), and subpath was
@@ -1128,28 +1129,19 @@ function olderVersionNote(results: ResultEntry[], parsed: ParsedSecID, node: Mat
 }
 
 /**
- * In words: the source no longer uses this number, and where it went. Such an item has
+ * Say that the source no longer uses this number, and where it went. Such an item has
  * a page and is `found`, so without this it looks like any other item of its version.
- * The text is the registry's, which is why it goes in the message.
+ *
+ * On the result and not in the message: a corrected answer has no message, and a
+ * search has one for many results. The text is the registry's, so MCP output has it
+ * in the envelope, as every field that sanitize.ts does not declare.
  */
-function notInUseNote(results: ResultEntry[], item: string, children: MatchNode[]): string | undefined {
-  for (const res of results) {
-    if (!("url" in res)) continue;
-    const child = children.find(
-      (c) => (c.data?.type === "moved" || c.data?.type === "withdrawn") && tableUrl(c, item) === res.url && matchesAnyPattern(c.patterns, item)
-    );
-    if (!child) continue;
-    const known = child.data.known_values;
-    const text = known && !Array.isArray(known) && Object.hasOwn(known, item) ? known[item] : undefined;
-    const version = res.version ? ` in version ${res.version}` : "";
-    return `${res.secid} is no longer in use${version}. ${text ? `The registry says: "${text}"` : "Its page says where it went."}`;
-  }
-  return undefined;
-}
-
-function itemNotes(results: ResultEntry[], parsed: ParsedSecID, node: MatchNode, children: MatchNode[]): string | undefined {
-  const notes = [notInUseNote(results, parsed.subpath!, children), olderVersionNote(results, parsed, node)];
-  return notes.filter(Boolean).join(" ") || undefined;
+function noteNotInUse(child: MatchNode, res: ResolutionResult, item: string): void {
+  if (child.data.type !== "moved" && child.data.type !== "withdrawn") return;
+  const known = child.data.known_values;
+  const text = known && !Array.isArray(known) && Object.hasOwn(known, item) ? known[item] : undefined;
+  const version = res.version ? ` in version ${res.version}` : "";
+  res.note = `No longer in use${version}. ${text ? `The registry says: "${text}"` : "Its page says where it went."}`;
 }
 
 // ── Editions of an Item ──
@@ -1574,6 +1566,7 @@ function namespaceScopedSearch(
           if (!parsed.qualifiers?.lang) res.weight += 1;
         }
         labelSourceVersion(node, res, identifier, null);
+        noteNotInUse(child, res, identifier);
         results.push(...withEditions(child, res, identifier));
       } else {
         results.push({
@@ -1684,6 +1677,7 @@ function typeScopedSearch(
             res.lang = parsed.qualifiers?.lang ?? child.data.lang.default;
           }
           labelSourceVersion(node, res, identifier, null);
+          noteNotInUse(child, res, identifier);
           results.push(...withEditions(child, res, identifier));
         } else {
           // Same shape as matchChildrenAndResolve: the note often carries the

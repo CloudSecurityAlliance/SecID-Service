@@ -317,6 +317,7 @@ export interface ResolutionResult {
   release_date?: string;
   is_latest?: boolean;
   versions_available?: ItemVersion[]; // the editions the registry lists, newest first
+  note?: string;         // The source no longer uses this item, and where it went
 }
 
 export interface RegistryResult {
