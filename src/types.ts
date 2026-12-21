@@ -16,7 +16,7 @@ export interface ParsedSecID {
   name: string | null; // Matched match_node name (e.g., "cve", "attack")
   version: string | null; // @version after name
   subpath: string | null; // Everything after #
-  itemVersion: string | null; // @version after subpath item (future)
+  itemVersion: string | null; // @version after a subpath item; set by the resolver, which knows the item patterns
   qualifiers: Record<string, string> | null; // ?key=value pairs
 }
 
@@ -88,6 +88,14 @@ export interface MatchNodeData {
   variables?: Record<string, VariableDefinition>;
   lookup_table?: Record<string, string | LookupTableEntry>;
 
+  /**
+   * Item level, next to `lookup_table`: the editions of each document, newest
+   * first, keyed by the document's name without a version. `id` is a key of
+   * the table, and its URL is what identifies the edition, so every other
+   * spelling that leads to the same URL is recognized as the same edition.
+   */
+  item_versions?: Record<string, ItemVersionInfo[]>;
+
   // Version fields (source-level)
   version_required?: boolean;
   unversioned_behavior?: string;
@@ -100,6 +108,23 @@ export interface MatchNodeData {
     date?: string;
     source_url?: string;
   };
+}
+
+/** One edition of a document, in `item_versions`. A draft has a status that starts with "draft". */
+export interface ItemVersionInfo {
+  id: string;
+  version: string;
+  release_date?: string | null;
+  status?: string;
+}
+
+/** One edition as it is listed in a result. */
+export interface ItemVersion {
+  secid: string;
+  version: string;
+  release_date?: string;
+  status?: string;
+  url: string;
 }
 
 export interface VersionInfo {
@@ -285,6 +310,12 @@ export interface ResolutionResult {
   schema?: string;       // SecID reference to data schema
   parsing_instructions?: string; // SecID reference to parsing instruction doc
   auth?: string;         // Free-text auth description
+  // Which edition this is, for documents whose editions the registry lists
+  version?: string;
+  version_status?: string; // "current", "withdrawn", "draft", ...
+  release_date?: string;
+  is_latest?: boolean;
+  versions_available?: ItemVersion[]; // the editions the registry lists, newest first
 }
 
 export interface RegistryResult {

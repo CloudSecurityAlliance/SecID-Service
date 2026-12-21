@@ -7,6 +7,8 @@ import {
   qualifierNotFoundResponse,
   resolve,
   toRegExp,
+  unknownVersionNote,
+  withVersionMessage,
 } from "./resolver";
 import { recordDemandMiss, type DemandChannel, type DemandMiss } from "./demand";
 import {
@@ -112,7 +114,9 @@ export async function resolveFromKV(
     const hasSecidPrefix = /^secid:/i.test(input.trimStart());
     if (!hasSecidPrefix && input.trim()) {
       const bareResult = await searchBareIdentifier(ctx, input, capture?.qualifiers);
-      if (bareResult) return bareResult;
+      if (bareResult) return withVersionMessage(bareResult);
+      const otherVersion = await searchBareWithoutVersion(ctx, input, capture?.qualifiers);
+      if (otherVersion) return otherVersion;
       return bareSearchNotFound(input);
     }
 
@@ -221,6 +225,29 @@ export async function resolveFromKV(
   }
 
   return result;
+}
+
+/**
+ * `800-53@rev9` typed on its own: no source or item has that version. Answer with
+ * the term without it, as `related`, like the same search with a type.
+ */
+async function searchBareWithoutVersion(
+  ctx: RegistryContext,
+  input: string,
+  qualifiers?: Record<string, string>
+): Promise<ResolveResponse | null> {
+  const [term, query] = input.trim().split(/\?(.*)/s);
+  const at = term.lastIndexOf("@");
+  if (at < 1 || at === term.length - 1) return null;
+  const name = term.slice(0, at);
+  const r = await searchBareIdentifier(ctx, query === undefined ? name : `${name}?${query}`, qualifiers);
+  if (!r || r.status !== "found") return null;
+  return withVersionMessage({
+    ...r,
+    secid_query: input,
+    status: "related",
+    message: unknownVersionNote(term.slice(at + 1), name),
+  });
 }
 
 /**

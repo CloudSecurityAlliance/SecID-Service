@@ -8,6 +8,7 @@ import { resolveFromKV, resolveQuery } from "../src/kv-resolve";
 import { parseSecID } from "../src/parser";
 import { resolve, toRegExp, extractNameSlug } from "../src/resolver";
 import { REGISTRY } from "../src/registry";
+import { sanitizeResponseForMcp } from "../src/sanitize";
 import type { Registry, RegistryNamespace, ResolveResponse, TypeIndex } from "../src/types";
 
 beforeAll(async () => {
@@ -744,5 +745,167 @@ describe("a search with a version and no source", () => {
       expect(r.message).toMatch(/version "1".*was not found.*check that it is the one you need/);
     }
     expect((await rest("secid:control/140")).status).toBe("found");
+  });
+});
+
+describe("editions of an item (#85)", () => {
+  const page = (id: string) => `https://example.org/${id}`;
+  const table = {
+    "900-1": page("900-1r3"), "900-1@rev3": page("900-1r3"), "900-1r3": page("900-1r3"),
+    "900-1@rev2": page("900-1r2"), "900-1r2": page("900-1r2"), "900-1@rev4-ipd": page("900-1r4.ipd"),
+    "900-2": page("900-2.2pd"), "900-2@2pd": page("900-2.2pd"), "900-2@ipd": page("900-2.ipd"),
+    "900-3": page("900-3"),
+    // 900-4-2 is in parts, so the number as a whole leads to its first part
+    "900-4-2": page("900-4pt1-2"), "900-4pt1-2": page("900-4pt1-2"), "900-4-1": page("900-4-1"),
+    "900-4pt1-1": page("900-4pt1-1"),
+  };
+  const ids = Object.keys(table).join("|");
+  const registry = {
+    reference: {
+      "test.example": fakeNamespace([
+        {
+          patterns: ["(?i)^sp$"], description: "Series", weight: 100, data: {},
+          children: [{
+            patterns: [`^(?:${ids})$`], description: "Publication", weight: 100,
+            data: {
+              lookup_table: table,
+              item_versions: {
+                "900-1": [
+                  { id: "900-1@rev4-ipd", version: "rev4-ipd", release_date: "2026-01-02", status: "draft" },
+                  { id: "900-1@rev3", version: "rev3", release_date: "2024-01-02", status: "current" },
+                  { id: "900-1@rev2", version: "rev2", release_date: "2020-01-02", status: "withdrawn" },
+                ],
+                "900-2": [
+                  { id: "900-2@2pd", version: "2pd", status: "draft" },
+                  { id: "900-2@ipd", version: "ipd", status: "draft-obsolete" },
+                ],
+                "900-4": [{ id: "900-4-2", version: "2" }, { id: "900-4-1", version: "1" }],
+                "900-4pt1": [{ id: "900-4pt1-2", version: "2" }, { id: "900-4pt1-1", version: "1" }],
+              },
+            },
+          }],
+        },
+        {
+          patterns: ["(?i)^repo$"], description: "Items with their own versions", weight: 100, data: {},
+          children: [{
+            patterns: ["^R-\\d+$"], description: "Record", weight: 100, data: { url: "https://example.org/r/{id}" },
+            children: [{
+              patterns: ["^[0-9a-f]{7}$"], description: "Commit", weight: 100,
+              data: { url: "https://example.org/blob/{item_version}/{id}.json" },
+            }],
+          }],
+        },
+      ] as unknown as RegistryNamespace["match_nodes"]),
+    },
+  } as unknown as Registry;
+  const run = (q: string) => resolve(parseSecID(q, registry), registry);
+  type Hit = {
+    secid: string; url: string; weight: number; version?: string; version_status?: string; is_latest?: boolean;
+    versions_available?: Array<{ secid: string; version: string }>;
+  };
+  const hits = (r: ResolveResponse) => r.results as unknown as Hit[];
+  const sp = "secid:reference/test.example/sp#";
+
+  it.each([`${sp}900-1@rev2`, `${sp}900-1r2`, "secid:reference/900-1@rev2", "secid:reference/900-1r2"])(
+    "%s: the edition asked for first, then the latest with less weight",
+    (q) => {
+      const r = run(q);
+      expect(r.status).toBe("found");
+      expect(hits(r).map((h) => [h.url, h.version, h.is_latest])).toEqual([
+        [page("900-1r2"), "rev2", false], [page("900-1r3"), "rev3", true],
+      ]);
+      expect(hits(r)[0].version_status).toBe("withdrawn");
+      expect(hits(r)[1].secid).toBe(`${sp}900-1@rev3`);
+      expect(hits(r)[1].weight).toBeLessThan(hits(r)[0].weight);
+      expect(r.message).toContain(`the latest version is rev3 (${sp}900-1@rev3)`);
+    }
+  );
+
+  it.each([`${sp}900-1`, `${sp}900-1@rev3`, "secid:reference/900-1"])("%s: one result, labeled, with all editions", (q) => {
+    const r = run(q);
+    expect(r.status).toBe("found");
+    expect(r.message).toBeUndefined();
+    expect(hits(r)).toHaveLength(1);
+    expect(hits(r)[0]).toMatchObject({ url: page("900-1r3"), version: "rev3", version_status: "current", is_latest: true });
+    expect(hits(r)[0].versions_available!.map((v) => v.version)).toEqual(["rev4-ipd", "rev3", "rev2"]);
+  });
+
+  it.each([`${sp}900-1@rev9`, "secid:reference/900-1@rev9", "secid:reference/test.example/900-1@rev9"])(
+    "%s: an unknown edition gives the latest, as related, and says to check it",
+    (q) => {
+      const r = run(q);
+      expect(r.status).toBe("related");
+      expect(r.message).toMatch(/version "rev9".*was not found.*check that it is the one you need/);
+      expect(hits(r).map((h) => h.version)).toEqual(["rev3"]);
+      expect(hits(r)[0].versions_available).toHaveLength(3);
+    }
+  );
+
+  it("a draft is labeled, and is never the latest when there is a final", () => {
+    const r = run(`${sp}900-1@rev4-ipd`);
+    expect(hits(r).map((h) => [h.version, h.version_status, h.is_latest])).toEqual([
+      ["rev4-ipd", "draft", false], ["rev3", "current", true],
+    ]);
+    expect(r.message).toContain("is a draft, not a final publication");
+  });
+
+  it("a number with only drafts gives its latest draft, and says that it is one", () => {
+    const r = run(`${sp}900-2`);
+    expect(hits(r).map((h) => [h.version, h.version_status])).toEqual([["2pd", "draft"]]);
+    expect(r.message).toContain("is a draft, not a final publication");
+    const old = run(`${sp}900-2@ipd`);
+    expect(hits(old).map((h) => h.version)).toEqual(["ipd", "2pd"]);
+    expect(old.message).toContain("is an obsolete draft");
+    expect(old.message).toContain("the latest draft is 2pd");
+  });
+
+  it("a page shared by a number and its first part keeps each one's own editions", () => {
+    for (const [asked, other] of [["900-4-2", "900-4-1"], ["900-4pt1-2", "900-4pt1-1"]]) {
+      const r = run(`${sp}${asked}`);
+      expect(hits(r)).toHaveLength(1);
+      expect(hits(r)[0].versions_available!.map((v) => v.secid)).toEqual([sp + asked, sp + other]);
+    }
+    expect(hits(run(`${sp}900-4-1`)).map((h) => h.secid)).toEqual([`${sp}900-4-1`, `${sp}900-4-2`]);
+  });
+
+  it("a document without listed editions is unchanged", () => {
+    expect(run(`${sp}900-3`).results).toEqual([{ secid: `${sp}900-3`, weight: 100, url: page("900-3") }]);
+  });
+
+  it("an item's own version uses its version child", () => {
+    const r = run("secid:reference/test.example/repo#R-12@a1b2c3d");
+    expect(r.status).toBe("found");
+    expect(hits(r)).toMatchObject([
+      { secid: "secid:reference/test.example/repo#R-12@a1b2c3d", url: "https://example.org/blob/a1b2c3d/R-12.json" },
+    ]);
+  });
+
+  it("an item version that no child knows returns the item as related", () => {
+    const r = run("secid:reference/test.example/repo#R-12@7");
+    expect(r.status).toBe("related");
+    expect(secids(r)).toEqual(["secid:reference/test.example/repo#R-12"]);
+    expect(r.message).toContain('version "7"');
+  });
+
+  it("an unknown item with a version is still only the source", () => {
+    const r = run("secid:reference/test.example/repo#X@7");
+    expect(r.status).toBe("related");
+    expect(secids(r)).toEqual(["secid:reference/test.example/repo"]);
+  });
+
+  it("the labels stay in place in MCP output", () => {
+    const out = sanitizeResponseForMcp(run(`${sp}900-1@rev4-ipd`)) as unknown as { results: Hit[] };
+    expect(out.results[0]).toMatchObject({ version: "rev4-ipd", version_status: "draft", is_latest: false });
+    expect(out.results[0].versions_available!.map((v) => v.version)).toEqual(["rev4-ipd", "rev3", "rev2"]);
+    expect(out.results[0]).not.toHaveProperty("registry_text_untrusted");
+  });
+
+  it("the live API: unknown edition of a named source, and of a term on its own", async () => {
+    for (const q of ["secid:reference/nist.gov/sp%23800-53@rev9", "800-53@rev9"]) {
+      const r = await rest(q);
+      expect(r.status).toBe("related");
+      expect(r.message).toMatch(/version "rev9".*was not found/);
+      expect(r.results.some((x) => (x as { url?: string }).url?.includes("/sp/800/53/"))).toBe(true);
+    }
   });
 });

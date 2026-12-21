@@ -281,8 +281,12 @@ const QID_RE = re("Q[1-9][0-9]{0,11}");
 const UUID_RE = re("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
 // Dotted numerics with an optional leading v, optionally followed by one
 // explicit release token with digits: R<n> (STIG V1R7), RC<n> (3.1-RC1),
-// rev<n>, alpha<n>, beta<n>, a<n>, b<n>. No other letters.
+// rev<n>, alpha<n>, beta<n>, a<n>, b<n>. Or an edition as SecID writes it
+// (ADR-018): rev5, ver2, e2003, reva, and NIST's draft marks, alone or after
+// an edition: ipd, 2pd, fpd, iprd, 2prd, iwd (rev4-ipd). No other letters.
+const DRAFT_MARK = "(?:[if]|[0-9])(?:p|pr|w)d";
 const VERSION_RE = re(
+  `(?:(?:rev|ver|e)[0-9]{1,4}|rev[a-z])(?:-${DRAFT_MARK})?|${DRAFT_MARK}|` +
   "[vV]?[0-9]{1,8}(?:[._-][0-9]{1,8}){0,5}(?:R[0-9]{1,4}|[._-]?(?:RC|rc|rev|alpha|beta|a|b)[0-9]{1,4})?",
 );
 // http(s) (scheme in any case, RFC 3986), an ASCII host name (non-empty
@@ -324,7 +328,7 @@ export const URL_TYPES = [
 ] as const;
 export const URL_FORMATS = ["csv", "html", "json", "markdown", "pdf", "xml", "yaml", "zip"] as const;
 export const VERSION_STATUSES = [
-  "active", "current", "deprecated", "draft", "effective", "historical", "superseded", "withdrawn",
+  "active", "current", "deprecated", "draft", "draft-obsolete", "effective", "historical", "superseded", "withdrawn",
 ] as const;
 export const NAMESPACE_STATUSES = ["proposed", "draft", "pending", "published"] as const;
 export const RESPONSE_STATUSES = ["found", "corrected", "related", "not_found", "error", "received", "rate_limited"] as const;
@@ -437,6 +441,7 @@ const ALIAS = fields([
   ["on_match", str(CHECKS.onMatch)],
 ]);
 const VERSION = fields([
+  ["secid", str(CHECKS.resultSecid)],
   ["version", str(CHECKS.version)],
   ["release_date", str(CHECKS.date)],
   ["status", str(CHECKS.versionStatus)],
@@ -476,6 +481,11 @@ const RESULT = fields([
   ["content_type", str(CHECKS.mime)],
   ["lang", str(CHECKS.lang)],
   ["parsability", str(CHECKS.parsability)],
+  ["version", str(CHECKS.version)],
+  ["version_status", str(CHECKS.versionStatus)],
+  ["release_date", str(CHECKS.date)],
+  ["is_latest", bool],
+  ["versions_available", arr(obj(VERSION))],
   ["data", obj(DATA)],
 ]);
 const SUBTYPE_DEF = fields([["value", str(CHECKS.subtype)]]);

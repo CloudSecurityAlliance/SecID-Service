@@ -93,6 +93,20 @@ const RFC3339_OR_ISO_DATE_RE =
  */
 export const TOOL_CHANGE_LOG: readonly ToolChangeEntry[] = [
   {
+    timestamp: "2026-12-21T18:00:00Z",
+    tool: "resolve",
+    change_type: "updated",
+    summary:
+      "Results for a document with several editions now say which edition they are (version, version_status, release_date, is_latest, versions_available). The latest edition follows, with a lower weight, when another one was asked for, and an unknown edition is answered as related instead of only describing the source. Version labels as SecID writes them (rev5, ver2, e2003, reva, and NIST draft marks such as ipd) stay in place instead of moving under registry_text_untrusted, and draft-obsolete is a new version status (#85).",
+  },
+  {
+    timestamp: "2026-12-21T18:00:00Z",
+    tool: "lookup",
+    change_type: "updated",
+    summary:
+      "Results for a document with several editions now say which edition they are (version, version_status, release_date, is_latest, versions_available). The latest edition follows, with a lower weight, when another one was asked for, and an unknown edition is answered as related instead of only describing the source. Version labels as SecID writes them (rev5, ver2, e2003, reva, and NIST draft marks such as ipd) stay in place instead of moving under registry_text_untrusted, and draft-obsolete is a new version status (#85).",
+  },
+  {
     timestamp: "2026-11-14T00:00:00Z",
     tool: "resolve",
     change_type: "updated",

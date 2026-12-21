@@ -9,6 +9,8 @@ import type {
   MatchNodeData,
   VariableDefinition,
   LookupTableEntry,
+  ItemVersion,
+  ItemVersionInfo,
   ResultEntry,
 } from "./types";
 import { SECID_TYPES } from "./types";
@@ -25,6 +27,13 @@ export const MAX_REGEX_INPUT_CHARS = 256;
 // ── Main Entry Point ──
 
 export function resolve(
+  parsed: ParsedSecID,
+  registry: Registry
+): ResolveResponse {
+  return withVersionMessage(resolveParsed(parsed, registry));
+}
+
+function resolveParsed(
   parsed: ParsedSecID,
   registry: Registry
 ): ResolveResponse {
@@ -347,8 +356,7 @@ function searchWithVersion(
   }
   const r = search({ ...parsed, version: null });
   if (!isHit(r)) return r;
-  const note = `You asked for version "${parsed.version}" of "${parsed.name}", which was not found. These results are for "${parsed.name}" without a version and may be a different version: check that it is the one you need before relying on it.`;
-  return related(r, note);
+  return related(r, unknownVersionNote(parsed.version, parsed.name!));
 }
 
 /** One answer from several, with the best status. A single one is kept exactly as it is. */
@@ -673,6 +681,9 @@ function resolveSubpath(
     if (langMsg) return response(query, "not_found", [], langMsg);
   }
 
+  const versioned = resolveItemVersion(query, parsed, node, itemChildren(node));
+  if (versioned) return versioned;
+
   // Subpath didn't match any child pattern
   return response(
     query,
@@ -772,6 +783,9 @@ function resolveVersioned(
     if (langMsg) return response(query, "not_found", [], langMsg);
   }
 
+  const versioned = resolveItemVersion(query, parsed, versionChild, versionChild.children, node);
+  if (versioned) return versioned;
+
   return response(
     query,
     "related",
@@ -828,7 +842,7 @@ function matchChildrenAndResolve(
         if (!qualifiers?.lang) res.weight += 1;
       }
 
-      results.push(res);
+      results.push(...withEditions(child, res, subpath));
     } else if (child.data.lookup_table) {
       // Child has a lookup_table (and no fallback url template), and subpath was
       // not a key in lookup_table — return available_items as registry data.
@@ -867,13 +881,154 @@ function matchChildrenAndResolve(
   return results;
 }
 
+// ── Editions of an Item ──
+
+/** The answer is about another version, or may be: the caller has to check it. */
+export function unknownVersionNote(version: string, name: string): string {
+  return `You asked for version "${version}" of "${name}", which was not found. These results are for "${name}" without a version and may be a different version: check that it is the one you need before relying on it.`;
+}
+
+interface Edition extends ItemVersionInfo {
+  url: string;
+}
+
+const isDraft = (e: { status?: string }) => e.status?.startsWith("draft") ?? false;
+
+/** What a node lists in `item_versions`, by URL. Registry objects never change once loaded. */
+const editionCache = new WeakMap<MatchNode, Map<string, Edition[][]>>();
+
+function editionsByUrl(child: MatchNode): Map<string, Edition[][]> {
+  const cached = editionCache.get(child);
+  if (cached) return cached;
+  const byUrl = new Map<string, Edition[][]>();
+  const table = child.data.lookup_table ?? {};
+  for (const family of Object.values(child.data.item_versions ?? {})) {
+    const editions = family.flatMap((e): Edition[] => {
+      const entry = Object.hasOwn(table, e.id) ? table[e.id] : undefined;
+      const url = typeof entry === "string" ? entry : entry?.url;
+      return url ? [{ ...e, url }] : [];
+    });
+    for (const url of new Set(editions.map((e) => e.url))) byUrl.set(url, [...(byUrl.get(url) ?? []), editions]);
+  }
+  editionCache.set(child, byUrl);
+  return byUrl;
+}
+
+/**
+ * Say which edition a result is, and add the latest one after it when that is
+ * another (SecID ADR-019). The latest is the newest that is not a draft, or the
+ * newest draft of a document that has nothing else.
+ *
+ * The added result has half the weight, so a client that sorts by weight and
+ * takes the first result still gets the edition that was asked for.
+ */
+function withEditions(child: MatchNode, res: ResolutionResult, item: string): ResolutionResult[] {
+  const families = child.data.item_versions && editionsByUrl(child).get(res.url);
+  if (!families) return [res];
+  // An edition in parts shares its page with its first part (800-73-5 and 800-73pt1-5): the name decides.
+  const editions = families.find((f) => f.some((e) => e.id === item)) ?? families[0];
+  const base = res.secid.slice(0, res.secid.length - item.length);
+  const latest = editions.find((e) => !isDraft(e)) ?? editions[0];
+  const all = editions.map((e): ItemVersion => ({
+    secid: base + e.id,
+    version: e.version,
+    ...(e.release_date ? { release_date: e.release_date } : {}),
+    ...(e.status ? { status: e.status } : {}),
+    url: e.url,
+  }));
+  const label = (r: ResolutionResult, e: Edition): ResolutionResult => ({
+    ...r,
+    version: e.version,
+    ...(e.status ? { version_status: e.status } : {}),
+    ...(e.release_date ? { release_date: e.release_date } : {}),
+    is_latest: e === latest,
+  });
+  const own = editions.find((e) => e.url === res.url)!;
+  const result = { ...label(res, own), versions_available: all };
+  if (own === latest) return [result];
+  return [
+    result,
+    label({ ...res, secid: base + latest.id, url: latest.url, weight: Math.floor(res.weight / 2) }, latest),
+  ];
+}
+
+/** Tell the caller about drafts and newer editions in words too. A `corrected` response has no message. */
+export function withVersionMessage(r: ResolveResponse): ResolveResponse {
+  if (r.status !== "found" && r.status !== "related") return r;
+  const notes: string[] = [];
+  for (const x of r.results) {
+    const res = x as ResolutionResult;
+    if (!res.versions_available || !res.version) continue;
+    const latest = r.results.find(
+      (y) => (y as ResolutionResult).is_latest && res.versions_available!.some((v) => v.secid === y.secid)
+    ) as ResolutionResult | undefined;
+    if (isDraft({ status: res.version_status })) {
+      const obsolete = res.version_status !== "draft" ? "an obsolete draft" : "a draft";
+      notes.push(`${res.secid} is ${obsolete}, not a final publication.`);
+    }
+    if (!res.is_latest && latest && latest !== res) {
+      const which = isDraft({ status: latest.version_status }) ? "latest draft" : "latest version";
+      notes.push(`${res.secid} is not the latest: the ${which} is ${latest.version} (${latest.secid}).`);
+    }
+  }
+  if (notes.length === 0) return r;
+  return { ...r, message: [r.message, ...new Set(notes)].filter(Boolean).join(" ") };
+}
+
+/**
+ * `cve#CVE-2024-1234@2`: an item that no pattern matches as a whole, whose part
+ * before the last "@" is an item. Patterns that contain "@" themselves were tried
+ * first by the caller.
+ *
+ * A version child of the item (REGISTRY-JSON-FORMAT.md, "Item Version Children")
+ * resolves it. Otherwise the version is not known: the item is still returned,
+ * as `related`, with a message that says so.
+ */
+function resolveItemVersion(
+  query: string,
+  parsed: ParsedSecID,
+  node: MatchNode,
+  children: MatchNode[],
+  nameNode?: MatchNode
+): ResolveResponse | null {
+  const at = parsed.subpath!.lastIndexOf("@");
+  if (at < 1 || at === parsed.subpath!.length - 1) return null;
+  const item = parsed.subpath!.slice(0, at);
+  const itemVersion = parsed.subpath!.slice(at + 1);
+  const asked = { ...parsed, subpath: item, itemVersion };
+  const secidOf = (version: string | null, name: string) =>
+    `secid:${parsed.type}/${parsed.namespace}/${name}${parsed.version ? `@${parsed.version}` : ""}#${item}${version ? `@${version}` : ""}`;
+  const name = extractNameSlug(nameNode ?? node, parsed.name ?? undefined);
+
+  const exact: ResultEntry[] = [];
+  for (const child of children) {
+    if (!nodeMatches(child, item, true)) continue;
+    for (const v of child.children ?? []) {
+      if (!nodeMatches(v, itemVersion, true)) continue;
+      const url = resolveChildUrl(v, item, node, parsed.qualifiers, itemVersion);
+      if (!url) continue;
+      const res: ResolutionResult = { secid: secidOf(itemVersion, name), weight: v.weight, url, version: itemVersion };
+      if (v.data.content_type) res.content_type = v.data.content_type;
+      addFormatMetadata(res, v.data);
+      exact.push(res);
+    }
+  }
+  const results = exact.length > 0 ? exact : matchChildrenAndResolve(children, item, asked, node, nameNode);
+  if (results.length === 0) return null;
+  const filtered = applyQualifierFilters(results, parsed.qualifiers);
+  if (filtered === null) return qualifierNotFoundResponse(query, results, parsed.qualifiers!);
+  if (exact.length > 0) return response(query, "found", filtered);
+  return response(query, "related", filtered, unknownVersionNote(itemVersion, item));
+}
+
 // ── URL Resolution for a Child Node ──
 
 function resolveChildUrl(
   child: MatchNode,
   subpath: string,
   parentNode: MatchNode,
-  qualifiers?: Record<string, string> | null
+  qualifiers?: Record<string, string> | null,
+  itemVersion?: string
 ): string | null {
   // Per REGISTRY-JSON-FORMAT.md (#177): if a node has both lookup_table and url,
   // lookup_table takes priority for IDs it contains; url is the fallback for
@@ -914,6 +1069,7 @@ function resolveChildUrl(
   variables["id"] = subpath;
   variables["id_lower"] = subpath.toLowerCase();
   variables["id_upper"] = subpath.toUpperCase();
+  if (itemVersion !== undefined) variables["item_version"] = itemVersion;
 
   return buildUrl(urlTemplate, variables);
 }
@@ -1119,7 +1275,7 @@ function namespaceScopedSearch(
           res.lang = langCode;
           if (!parsed.qualifiers?.lang) res.weight += 1;
         }
-        results.push(res);
+        results.push(...withEditions(child, res, identifier));
       } else {
         results.push({
           secid,
@@ -1228,7 +1384,7 @@ function typeScopedSearch(
           if (child.data.lang) {
             res.lang = parsed.qualifiers?.lang ?? child.data.lang.default;
           }
-          results.push(res);
+          results.push(...withEditions(child, res, identifier));
         } else {
           // Same shape as matchChildrenAndResolve: the note often carries the
           // only guidance for a URL-less item (where to look it up instead).
