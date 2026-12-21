@@ -155,6 +155,11 @@ describe("the version of its source an item comes from (#89)", () => {
   it("works for a source that requires a version", () => {
     expect(ask("test.example/req@rev2#same", make(["current", "withdrawn"], true)).results[0]).toMatchObject(rev2);
   });
+  it("does not label a live page that belongs to no version", () => {
+    const r = local(`${scoped}#CWE-79`);
+    expect(r.results[0]).not.toHaveProperty("version");
+    expect(r.message).toBeUndefined();
+  });
   it("does not guess which version is the latest", () => {
     for (const s of [["current", "current"], ["superseded", "withdrawn"]]) {
       const r = ask("test.example/req@rev2#same", make(s));

@@ -878,7 +878,7 @@ function matchChildrenAndResolve(
         if (!qualifiers?.lang) res.weight += 1;
       }
 
-      labelSourceVersion(slugNode, res, subpath, parsed.version, qualifiers);
+      labelSourceVersion(slugNode, res, subpath, parsed.version);
       results.push(...withEditions(child, res, subpath));
     } else if (child.data.lookup_table) {
       // Child has a lookup_table (and no fallback url template), and subpath was
@@ -920,6 +920,13 @@ function matchChildrenAndResolve(
 
 // ── Version of the Source an Item Comes From ──
 
+/** An item's own entry in a node's lookup_table. */
+function tableUrl(node: MatchNode, id: string): string | undefined {
+  const table = node.data?.lookup_table;
+  const entry = table && Object.hasOwn(table, id) ? table[id] : undefined;
+  return typeof entry === "string" ? entry : entry?.url;
+}
+
 /** The one version a source calls current. Null when it names none, or several. */
 function currentVersion(node: MatchNode): VersionInfo | null {
   const current = (node.data.versions_available ?? []).filter((v) => v.status === "current");
@@ -940,8 +947,7 @@ function labelSourceVersion(
   node: MatchNode,
   res: ResolutionResult,
   item: string,
-  version: string | null | undefined,
-  qualifiers?: Record<string, string> | null
+  version: string | null | undefined
 ): void {
   const branches = versionChildren(node);
   if (branches.length === 0) return;
@@ -957,12 +963,11 @@ function labelSourceVersion(
       if (same.length === 1) own = same[0];
     }
   } else {
-    own = entries.find((e) => {
-      const branch = branchOf(e.version);
-      return branch?.children?.some(
-        (c) => nodeMatches(c, item, true) && resolveChildUrl(c, item, branch, qualifiers) === res.url
-      );
-    });
+    // Only by lookup_table, which needs no pattern: a source can have dozens of
+    // versions, and this runs for every lookup without one. A live page that is
+    // not a version's own (CWE's definitions) belongs to no version, so gets no label.
+    const having = branches.filter((b) => b.children?.some((c) => tableUrl(c, item) === res.url));
+    if (having.length > 0) own = entries.find((e) => having.some((b) => matchesAnyPattern(b.patterns, e.version)));
   }
   if (!own) return;
   res.version = own.version;
@@ -1015,11 +1020,7 @@ export const EDITION_ID_RE =
  * starts with a freshly parsed namespace, so there is nothing to cache.
  */
 function editionsOf(child: MatchNode, url: string, item: string): Edition[] | null {
-  const table = child.data.lookup_table ?? {};
-  const urlOf = (id: string) => {
-    const entry = Object.hasOwn(table, id) ? table[id] : undefined;
-    return typeof entry === "string" ? entry : entry?.url;
-  };
+  const urlOf = (id: string) => tableUrl(child, id);
   const found = Object.entries(child.data.item_versions ?? {}).filter(([, list]) => list.some((e) => urlOf(e.id) === url));
   if (found.length === 0) return null;
   // Two documents can share a page: 800-73-5 is in parts, and its first part is 800-73pt1-5. Then the name
@@ -1409,7 +1410,7 @@ function namespaceScopedSearch(
           res.lang = langCode;
           if (!parsed.qualifiers?.lang) res.weight += 1;
         }
-        labelSourceVersion(node, res, identifier, null, parsed.qualifiers);
+        labelSourceVersion(node, res, identifier, null);
         results.push(...withEditions(child, res, identifier));
       } else {
         results.push({
@@ -1519,7 +1520,7 @@ function typeScopedSearch(
           if (child.data.lang) {
             res.lang = parsed.qualifiers?.lang ?? child.data.lang.default;
           }
-          labelSourceVersion(node, res, identifier, null, parsed.qualifiers);
+          labelSourceVersion(node, res, identifier, null);
           results.push(...withEditions(child, res, identifier));
         } else {
           // Same shape as matchChildrenAndResolve: the note often carries the
