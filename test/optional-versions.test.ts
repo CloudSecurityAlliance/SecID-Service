@@ -266,6 +266,12 @@ describe("the version of its source an item comes from (#89)", () => {
       expect(none).toMatchObject({ status: "related", message: 'Item "none" not found in version rev3.', results: old.results });
     }
   });
+  it("describes a version that has no metadata (#96)", () => {
+    const reg = make(["current", "withdrawn"], true);
+    delete (reg.control["test.example"].match_nodes[0].children!.find((c) => c.patterns[0] === "^rev3$") as Partial<MatchNode>).data;
+    expect(ask("test.example/req@rev3#old", reg)).toMatchObject({ status: "related",
+      results: [{ secid: "secid:control/test.example/req@rev3", data: { official_name: "rev3", urls: [] } }] });
+  });
   it("names the latest versions first, drafts last, and at most three (#96)", () => {
     const reg = make(["current", "withdrawn"]);
     const node = reg.control["test.example"].match_nodes[0];

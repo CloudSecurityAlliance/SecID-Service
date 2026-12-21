@@ -831,9 +831,10 @@ function resolveVersioned(
   if (!parsed.subpath) {
     const nameSlug = extractNameSlug(node, parsed.name ?? undefined);
     const data: Record<string, unknown> = {
-      official_name: versionChild.data.official_name ?? versionChild.description,
-      urls: versionChild.data.urls ?? [],
-      note: versionChild.data.note ?? null,
+      // The JSON schema lets a node leave out `data`.
+      official_name: versionChild.data?.official_name ?? versionChild.description,
+      urls: versionChild.data?.urls ?? [],
+      note: versionChild.data?.note ?? null,
     };
     if (versionChild.children && versionChild.children.length > 0) {
       data.patterns = versionChild.children.map((c) => ({
