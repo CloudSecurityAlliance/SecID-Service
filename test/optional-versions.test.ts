@@ -342,6 +342,99 @@ describe("the version of its source an item comes from (#89)", () => {
       expect(ask("test.example/req@rev3#toString", reg).message).toBe('Item "toString" not found in version rev3.');
     }
   });
+  it("returns an item without a version from each version that lists it, labeled (#105)", () => {
+    const reg = make(["current", "withdrawn"], true);
+    const same = ask("test.example/req#same", reg);
+    expect(same.status).toBe("related");
+    expect(same.results).toEqual([
+      expect.objectContaining({ secid: "secid:control/test.example/req@rev3#same", url: "https://test.example/rev3/same", ...rev3 }),
+      expect.objectContaining({ secid: "secid:control/test.example/req@rev2#same", url: "https://test.example/rev2/same", ...rev2 }),
+    ]);
+    expect(same.message).toBe('This source requires a version. "same" is listed in versions rev3, rev2, and can be a different item in each version. ' +
+      "Add @version to pick one (secid:control/test.example/req@rev3#same).");
+    // One version: found, labeled; an older version says which is the latest
+    const old = ask("test.example/req#old", reg);
+    expect(old).toMatchObject({ status: "found", results: [{ secid: "secid:control/test.example/req@rev2#old", url: "https://test.example/rev2/old", ...rev2 }] });
+    expect(old.results).toHaveLength(1);
+    expect(old.message).toBe(ask("test.example/req@rev2#old", reg).message);
+    expect(old.message).toContain("The latest version is rev3");
+    expect(ask("test.example/req#new", reg).message).toBeUndefined();
+    // Every matching node of a version that lists the item answers, as with @version
+    const rev3Branch = reg.control["test.example"].match_nodes[0].children!.find((c) => c.patterns[0] === "^rev3$")!;
+    rev3Branch.children!.push({ patterns: ["^[a-z]+$"], description: "Mirror", weight: 50, data: { url: "https://mirror.example/rev3/{id}" } });
+    expect(urls(ask("test.example/req#new", reg))).toEqual(urls(ask("test.example/req@rev3#new", reg)));
+    expect(urls(ask("test.example/req#new", reg))).toHaveLength(2);
+    rev3Branch.children!.pop();
+    // None: the source, asking for a version, as before
+    expect(ask("test.example/req#none", reg)).toMatchObject({ status: "related", message: "This source requires a version. Specify @version in your query." });
+    // A version whose pattern only has the shape of the id does not count
+    const node = reg.control["test.example"].match_nodes[0];
+    node.children!.find((c) => c.patterns[0] === "^rev2$")!.children = [
+      { patterns: ["^[a-z]+$"], description: "Item", weight: 100, data: { url: "https://test.example/rev2/{id}" } }];
+    // ...but it may have the item, so the one version that lists it is not a unique answer (#105, Codex)
+    expect(ask("test.example/req#same", reg)).toMatchObject({ status: "related", results: [{ secid: "secid:control/test.example/req@rev3#same" }],
+      message: 'This source requires a version. "same" is listed in version rev3, and can be a different item in each version. ' +
+        "Version rev2 may also have it: the registry does not list its ids. Add @version to pick one (secid:control/test.example/req@rev3#same)." });
+    expect(ask("test.example/req#same", reg).results).toHaveLength(1);
+    expect(ask("test.example/req#old", reg).message).toBe("This source requires a version. Specify @version in your query.");
+    expect(ask("test.example/req#NEW", reg).message).toBe("This source requires a version. Specify @version in your query.");
+  });
+  it("puts a current version without a date first, and accepts an item node without data (#105)", () => {
+    const reg = make(["withdrawn", "current"], true);
+    const node = reg.control["test.example"].match_nodes[0];
+    delete node.data.versions_available![1].release_date; // rev2 is current and has no date
+    const same = ask("test.example/req#same", reg);
+    expect(same.results.map((x) => (x as { secid: string }).secid)).toEqual(
+      ["secid:control/test.example/req@rev2#same", "secid:control/test.example/req@rev3#same"]);
+    expect(same.message).toContain("(secid:control/test.example/req@rev2#same)");
+    const rev2Branch = node.children!.find((c) => c.patterns[0] === "^rev2$")!;
+    rev2Branch.children!.push({ patterns: ["^bare$"], description: "No data", weight: 100 } as MatchNode);
+    expect(ask("test.example/req#bare", reg)).toMatchObject({ status: "found",
+      results: [{ secid: "secid:control/test.example/req@rev2#bare", data: { description: "No data" } }] });
+    // A branch without data, and an item whose link uses a variable
+    delete (rev2Branch as Partial<MatchNode>).data;
+    rev2Branch.children!.push({ patterns: ["^v-1$"], description: "Variable", weight: 100,
+      data: { url: "https://test.example/rev2/{n}", variables: { n: { extract: "^v-(\\d+)$" } } } });
+    expect(ask("test.example/req#v-1", reg)).toMatchObject({ status: "found", results: [{ url: "https://test.example/rev2/1" }] });
+  });
+  it("says when a versionless item is not in the language asked for (#105)", () => {
+    const reg = make(["current", "withdrawn"], true);
+    for (const b of reg.control["test.example"].match_nodes[0].children!) {
+      for (const c of b.children ?? []) c.data.lang = { default: "en", available: ["en", "fr"] };
+    }
+    expect(ask("test.example/req#same?lang=fr", reg)).toMatchObject({ status: "related" });
+    expect(ask("test.example/req#same?lang=de", reg)).toMatchObject({ status: "not_found",
+      message: 'Language "de" not available. Available: en, fr. Remove ?lang to use default (en).' });
+  });
+  it("treats a version without items in the registry as one that may have the item (#105)", () => {
+    const reg = make(["current", "withdrawn"], true);
+    const node = reg.control["test.example"].match_nodes[0];
+    node.children!.find((c) => c.patterns[0] === "^rev3$")!.children = [];
+    const old = ask("test.example/req#old", reg);
+    expect(old.status).toBe("related");
+    expect(old.message).toContain("Version rev3 may also have it");
+    node.children = node.children!.filter((c) => c.patterns[0] !== "^rev3$"); // and a version with no branch at all
+    expect(ask("test.example/req#old", reg)).toMatchObject({ status: "related", results: [{ secid: "secid:control/test.example/req@rev2#old" }] });
+  });
+  it("does not take a table's list of its items for the item (#105)", () => {
+    const reg = make(["current", "withdrawn"], true);
+    const rev2Item = reg.control["test.example"].match_nodes[0].children!.find((c) => c.patterns[0] === "^rev2$")!.children![0];
+    rev2Item.patterns = ["^(?:old|same|gone)$"]; // spells out "gone", but its table has no link for it
+    const r = ask("test.example/req#gone", reg);
+    expect(r).toMatchObject({ status: "related", message: "This source requires a version. Specify @version in your query." });
+    expect(r.results.map((x) => (x as { secid: string }).secid)).toEqual(["secid:control/test.example/req"]);
+  });
+  it("stays related when a language leaves one version's result, and suggests that version (#105)", () => {
+    const reg = make(["current", "withdrawn"], true);
+    for (const b of reg.control["test.example"].match_nodes[0].children!) {
+      for (const c of b.children ?? []) c.data.lang = { default: "en", available: b.patterns[0] === "^rev2$" ? ["en", "fr"] : ["en"] };
+    }
+    const r = ask("test.example/req#same?lang=fr", reg);
+    expect(r.status).toBe("related");
+    expect(r.results.map((x) => (x as { secid: string }).secid)).toEqual(["secid:control/test.example/req@rev2#same"]);
+    expect(r.message).toContain("is listed in versions rev3, rev2");
+    expect(r.message).toContain("(secid:control/test.example/req@rev2#same)");
+  });
   it("corrects a version written in another case, without a message", () => {
     const r = ask("test.example/req@REV2#same");
     expect(r.status).toBe("corrected");

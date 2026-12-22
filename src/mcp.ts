@@ -517,6 +517,9 @@ need. A status that starts with "draft" is not a final publication.
 An item of a source with versions (a requirement in SP 800-171) can say which version it comes from in the same fields. If
 is_latest is false, tell the user: the latest version can lack that id or use it for something else.
 A version in another spelling (800-53@r5, 800-53r5) is corrected to the listed one (800-53@rev5).
+An item without a version, from a source that requires one (top10#A1), returns the item from each version that
+lists it, labeled (top10@2017#A1, top10@2013#A1). The same id can be a different item in each, so the status is related
+and the message asks for @version; it is found only when exactly one version can have the item.
 
 CROSS-SOURCE SEARCH: Omit namespace to search all sources of that type.
   secid:advisory/CVE-2021-44228 → returns URLs from MITRE, NVD, Red Hat, etc.

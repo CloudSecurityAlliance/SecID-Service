@@ -796,6 +796,9 @@ function resolveVersioned(
   node: MatchNode
 ): ResolveResponse {
   if (!parsed.version) {
+    // An item without a version: the item from each version that lists it, labeled (#105)
+    const each = parsed.subpath ? itemInEachVersion(query, parsed, node) : null;
+    if (each) return each;
     // No version supplied — return all versions with disambiguation guidance
     const data: Record<string, unknown> = {
       official_name: node.data.official_name ?? node.description,
@@ -885,6 +888,77 @@ function resolveVersioned(
   return itemNotInVersion(query, parsed, node, versionChild);
 }
 
+/** The versions of a source: drafts last, a current version before the others (it may have no date), then latest first. */
+function versionsLatestFirst(node: MatchNode) {
+  const current = (v: { status?: string }) => Number(v.status === "current");
+  return [...(node.data.versions_available ?? [])]
+    .sort((a, b) => Number(isDraft(a)) - Number(isDraft(b)) || current(b) - current(a) ||
+      (b.release_date ?? "").localeCompare(a.release_date ?? ""));
+}
+
+/**
+ * A source that requires a version, asked for an item without one: the item from each version
+ * that lists it, each labeled with its version, latest first (#105; SecID ADR-019). A version
+ * counts only if it lists the id (the test of #96), never because its pattern has the id's
+ * shape. Several versions are `related`, with a message asking for one; a single one is
+ * `found`. Null when no version lists the item.
+ */
+function itemInEachVersion(query: string, parsed: ParsedSecID, node: MatchNode): ResolveResponse | null {
+  const item = parsed.subpath!;
+  const results: ResultEntry[] = [];
+  const listedIn: string[] = []; // every version that lists the id, whether or not a qualifier keeps its result
+  const listed: MatchNode[] = [];
+  const shaped: string[] = [];
+  // The JSON schema lets a node leave out `data`; the resolver below reads it, from the item and from its branch.
+  const withData = (c: MatchNode): MatchNode => (c.data ? c : { ...c, data: {} });
+  for (const { version } of versionsLatestFirst(node)) {
+    const branch = versionChildren(node).find((c) => matchesAnyPattern(c.patterns, version));
+    // A version with no items in the registry is unknown, not empty: it may have the id (Codex, #105)
+    if (!branch?.children?.length) {
+      shaped.push(version);
+      continue;
+    }
+    const listing = branch.children.filter((c) => namesItem(c, item) && nodeMatches(c, item, true)).map(withData);
+    if (listing.length === 0) {
+      // Its pattern has the item's shape but does not list ids: the item may be there, maybe as another item
+      if (branch.children.some((c) => nodeMatches(c, item, true))) shaped.push(version);
+      continue;
+    }
+    // The listing shows the version has the item; then every matching node of the version answers, as with @version
+    const answers = matchChildrenAndResolve(branch.children.map(withData), item, { ...parsed, version }, withData(branch), node);
+    // A table that lacks the id answers with its contents (available_items), not the item: unknown, not found
+    const items = answers.filter((r) => !("data" in r && r.data && "available_items" in r.data));
+    if (answers.length > 0 && items.length === 0) {
+      shaped.push(version);
+      continue;
+    }
+    listed.push(...listing);
+    listedIn.push(version);
+    results.push(...items);
+  }
+  if (results.length === 0) {
+    // Listed, but not in the language asked for: say so, as for a version that is given
+    const lang = parsed.qualifiers?.lang;
+    const langMsg = lang && listed.length > 0 ? buildLangNotFoundMessage(listed, item, lang) : null;
+    return langMsg ? response(query, "not_found", [], langMsg) : null;
+  }
+  const filtered = applyQualifierFilters(results, parsed.qualifiers);
+  if (filtered === null) return qualifierNotFoundResponse(query, results, parsed.qualifiers!);
+  // Never `found` while another version has, or may have, the same id: it can be a different item there
+  if (listedIn.length === 1 && shaped.length === 0) {
+    return response(query, "found", filtered, olderVersionNote(filtered, { ...parsed, version: listedIn[0] }, node));
+  }
+  const source = `secid:${parsed.type}/${parsed.namespace}/${extractNameSlug(node, parsed.name ?? undefined)}`;
+  const inVersions = listedIn.length === 1 ? `version ${listedIn[0]}` : `versions ${listedIn.join(", ")}`;
+  const maybe = shaped.length === 0 ? "" :
+    ` ${shaped.length === 1 ? "Version" : "Versions"} ${shaped.join(", ")} may also have it: the registry does not list ${shaped.length === 1 ? "its" : "their"} ids.`;
+  // The example names a version whose result the qualifiers kept, so following it finds the item
+  const pick = filtered.map((r) => (r as { version?: string }).version).find((v) => v) ?? listedIn[0];
+  return response(query, "related", filtered,
+    `This source requires a version. "${item}" is listed in ${inVersions}, and can be a different item in each version.${maybe} ` +
+    `Add @version to pick one (${source}@${pick}#${item}).`);
+}
+
 /** How many other versions a message names. */
 const MAX_NAMED_VERSIONS = 3;
 
@@ -904,8 +978,7 @@ function itemNotInVersion(
   const item = parsed.subpath!;
   const source = `secid:${parsed.type}/${parsed.namespace}/${extractNameSlug(node, parsed.name ?? undefined)}`;
   const lists = (children: MatchNode[]) => children.some((c) => namesItem(c, item) && nodeMatches(c, item, true));
-  const having = [...(node.data.versions_available ?? [])]
-    .sort((a, b) => Number(isDraft(a)) - Number(isDraft(b)) || (b.release_date ?? "").localeCompare(a.release_date ?? ""))
+  const having = versionsLatestFirst(node)
     .filter(({ version }) => {
       const branch = versionChildren(node).find((c) => matchesAnyPattern(c.patterns, version));
       return branch !== asked && lists(branch?.children ?? []);
