@@ -398,6 +398,17 @@ describe("the version of its source an item comes from (#89)", () => {
     expect(ask("test.example/req#same?lang=de", reg)).toMatchObject({ status: "not_found",
       message: 'Language "de" not available. Available: en, fr. Remove ?lang to use default (en).' });
   });
+  it("stays related when a language leaves one version's result, and suggests that version (#105)", () => {
+    const reg = make(["current", "withdrawn"], true);
+    for (const b of reg.control["test.example"].match_nodes[0].children!) {
+      for (const c of b.children ?? []) c.data.lang = { default: "en", available: b.patterns[0] === "^rev2$" ? ["en", "fr"] : ["en"] };
+    }
+    const r = ask("test.example/req#same?lang=fr", reg);
+    expect(r.status).toBe("related");
+    expect(r.results.map((x) => (x as { secid: string }).secid)).toEqual(["secid:control/test.example/req@rev2#same"]);
+    expect(r.message).toContain("is listed in versions rev3, rev2");
+    expect(r.message).toContain("(secid:control/test.example/req@rev2#same)");
+  });
   it("corrects a version written in another case, without a message", () => {
     const r = ask("test.example/req@REV2#same");
     expect(r.status).toBe("corrected");

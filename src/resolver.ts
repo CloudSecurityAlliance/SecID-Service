@@ -906,7 +906,7 @@ function versionsLatestFirst(node: MatchNode) {
 function itemInEachVersion(query: string, parsed: ParsedSecID, node: MatchNode): ResolveResponse | null {
   const item = parsed.subpath!;
   const results: ResultEntry[] = [];
-  const named: string[] = [];
+  const listedIn: string[] = []; // every version that lists the id, whether or not a qualifier keeps its result
   const listed: MatchNode[] = [];
   const shaped: string[] = [];
   // The JSON schema lets a node leave out `data`; the resolver below reads it, from the item and from its branch.
@@ -921,10 +921,8 @@ function itemInEachVersion(query: string, parsed: ParsedSecID, node: MatchNode):
       continue;
     }
     listed.push(...listing);
-    const found = matchChildrenAndResolve(listing, item, { ...parsed, version }, withData(branch), node);
-    if (found.length === 0) continue;
-    results.push(...found);
-    named.push(version);
+    listedIn.push(version);
+    results.push(...matchChildrenAndResolve(listing, item, { ...parsed, version }, withData(branch), node));
   }
   if (results.length === 0) {
     // Listed, but not in the language asked for: say so, as for a version that is given
@@ -934,15 +932,17 @@ function itemInEachVersion(query: string, parsed: ParsedSecID, node: MatchNode):
   }
   const filtered = applyQualifierFilters(results, parsed.qualifiers);
   if (filtered === null) return qualifierNotFoundResponse(query, results, parsed.qualifiers!);
-  if (named.length === 1 && shaped.length === 0) return response(query, "found", filtered);
-  // Never `found` while another version may have the same id: it can be a different item there
+  // Never `found` while another version has, or may have, the same id: it can be a different item there
+  if (listedIn.length === 1 && shaped.length === 0) return response(query, "found", filtered);
   const source = `secid:${parsed.type}/${parsed.namespace}/${extractNameSlug(node, parsed.name ?? undefined)}`;
-  const listedIn = named.length === 1 ? `version ${named[0]}` : `versions ${named.join(", ")}`;
+  const inVersions = listedIn.length === 1 ? `version ${listedIn[0]}` : `versions ${listedIn.join(", ")}`;
   const maybe = shaped.length === 0 ? "" :
     ` ${shaped.length === 1 ? "Version" : "Versions"} ${shaped.join(", ")} may also have it: the registry does not list ${shaped.length === 1 ? "its" : "their"} ids.`;
+  // The example names a version whose result the qualifiers kept, so following it finds the item
+  const pick = filtered.map((r) => (r as { version?: string }).version).find((v) => v) ?? listedIn[0];
   return response(query, "related", filtered,
-    `This source requires a version. "${item}" is listed in ${listedIn}, and can be a different item in each version.${maybe} ` +
-    `Add @version to pick one (${source}@${named[0]}#${item}).`);
+    `This source requires a version. "${item}" is listed in ${inVersions}, and can be a different item in each version.${maybe} ` +
+    `Add @version to pick one (${source}@${pick}#${item}).`);
 }
 
 /** How many other versions a message names. */

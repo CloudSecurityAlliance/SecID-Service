@@ -333,10 +333,11 @@ export async function resolveQuery(
 
   const altMisses: DemandMiss[] = [];
   const alt = await resolveFromKV(kv, decoded, withPending(capture, altMisses));
-  // At the same status, the attempt that reached items wins: nspm#NSPM%205 decodes to the items of each version,
-  // where as-is only reaches the source (#105)
+  // At the same status, a decoded attempt that reaches items wins over an as-is one that reaches none:
+  // nspm#NSPM%205 decodes to the items of each version, where as-is only reaches the source (#105).
+  // An as-is answer that reached an item stands: the literal id comes first.
   const better = STATUS_RANK[alt.status] > STATUS_RANK[asIs.status] ||
-    (alt.status === asIs.status && itemCount(alt) > itemCount(asIs));
+    (alt.status === asIs.status && itemCount(asIs) === 0 && itemCount(alt) > 0);
   return better ? settle({ ...alt, secid_query: input }, altMisses) : settle(asIs, asIsMisses);
 }
 
