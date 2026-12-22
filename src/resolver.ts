@@ -888,10 +888,12 @@ function resolveVersioned(
   return itemNotInVersion(query, parsed, node, versionChild);
 }
 
-/** The versions of a source, latest first and drafts last. */
+/** The versions of a source: drafts last, a current version before the others (it may have no date), then latest first. */
 function versionsLatestFirst(node: MatchNode) {
+  const current = (v: { status?: string }) => Number(v.status === "current");
   return [...(node.data.versions_available ?? [])]
-    .sort((a, b) => Number(isDraft(a)) - Number(isDraft(b)) || (b.release_date ?? "").localeCompare(a.release_date ?? ""));
+    .sort((a, b) => Number(isDraft(a)) - Number(isDraft(b)) || current(b) - current(a) ||
+      (b.release_date ?? "").localeCompare(a.release_date ?? ""));
 }
 
 /**
@@ -907,7 +909,9 @@ function itemInEachVersion(query: string, parsed: ParsedSecID, node: MatchNode):
   const named: string[] = [];
   for (const { version } of versionsLatestFirst(node)) {
     const branch = versionChildren(node).find((c) => matchesAnyPattern(c.patterns, version));
-    const listing = (branch?.children ?? []).filter((c) => namesItem(c, item) && nodeMatches(c, item, true));
+    // The JSON schema lets an item node leave out `data`; the resolver below reads it.
+    const listing = (branch?.children ?? []).filter((c) => namesItem(c, item) && nodeMatches(c, item, true))
+      .map((c) => (c.data ? c : { ...c, data: {} }));
     if (!branch || listing.length === 0) continue;
     const found = matchChildrenAndResolve(listing, item, { ...parsed, version }, branch, node);
     if (found.length === 0) continue;

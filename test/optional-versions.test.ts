@@ -366,6 +366,19 @@ describe("the version of its source an item comes from (#89)", () => {
     expect(ask("test.example/req#same", reg)).toMatchObject({ status: "found", results: [{ secid: "secid:control/test.example/req@rev3#same" }] });
     expect(ask("test.example/req#old", reg).message).toBe("This source requires a version. Specify @version in your query.");
   });
+  it("puts a current version without a date first, and accepts an item node without data (#105)", () => {
+    const reg = make(["withdrawn", "current"], true);
+    const node = reg.control["test.example"].match_nodes[0];
+    delete node.data.versions_available![1].release_date; // rev2 is current and has no date
+    const same = ask("test.example/req#same", reg);
+    expect(same.results.map((x) => (x as { secid: string }).secid)).toEqual(
+      ["secid:control/test.example/req@rev2#same", "secid:control/test.example/req@rev3#same"]);
+    expect(same.message).toContain("(secid:control/test.example/req@rev2#same)");
+    const rev2Branch = node.children!.find((c) => c.patterns[0] === "^rev2$")!;
+    rev2Branch.children!.push({ patterns: ["^bare$"], description: "No data", weight: 100 } as MatchNode);
+    expect(ask("test.example/req#bare", reg)).toMatchObject({ status: "found",
+      results: [{ secid: "secid:control/test.example/req@rev2#bare", data: { description: "No data" } }] });
+  });
   it("corrects a version written in another case, without a message", () => {
     const r = ask("test.example/req@REV2#same");
     expect(r.status).toBe("corrected");
