@@ -907,18 +907,25 @@ function itemInEachVersion(query: string, parsed: ParsedSecID, node: MatchNode):
   const item = parsed.subpath!;
   const results: ResultEntry[] = [];
   const named: string[] = [];
+  const listed: MatchNode[] = [];
+  // The JSON schema lets a node leave out `data`; the resolver below reads it, from the item and from its branch.
+  const withData = (c: MatchNode): MatchNode => (c.data ? c : { ...c, data: {} });
   for (const { version } of versionsLatestFirst(node)) {
     const branch = versionChildren(node).find((c) => matchesAnyPattern(c.patterns, version));
-    // The JSON schema lets an item node leave out `data`; the resolver below reads it.
-    const listing = (branch?.children ?? []).filter((c) => namesItem(c, item) && nodeMatches(c, item, true))
-      .map((c) => (c.data ? c : { ...c, data: {} }));
+    const listing = (branch?.children ?? []).filter((c) => namesItem(c, item) && nodeMatches(c, item, true)).map(withData);
     if (!branch || listing.length === 0) continue;
-    const found = matchChildrenAndResolve(listing, item, { ...parsed, version }, branch, node);
+    listed.push(...listing);
+    const found = matchChildrenAndResolve(listing, item, { ...parsed, version }, withData(branch), node);
     if (found.length === 0) continue;
     results.push(...found);
     named.push(version);
   }
-  if (results.length === 0) return null;
+  if (results.length === 0) {
+    // Listed, but not in the language asked for: say so, as for a version that is given
+    const lang = parsed.qualifiers?.lang;
+    const langMsg = lang && listed.length > 0 ? buildLangNotFoundMessage(listed, item, lang) : null;
+    return langMsg ? response(query, "not_found", [], langMsg) : null;
+  }
   const filtered = applyQualifierFilters(results, parsed.qualifiers);
   if (filtered === null) return qualifierNotFoundResponse(query, results, parsed.qualifiers!);
   if (named.length === 1) return response(query, "found", filtered);

@@ -378,6 +378,20 @@ describe("the version of its source an item comes from (#89)", () => {
     rev2Branch.children!.push({ patterns: ["^bare$"], description: "No data", weight: 100 } as MatchNode);
     expect(ask("test.example/req#bare", reg)).toMatchObject({ status: "found",
       results: [{ secid: "secid:control/test.example/req@rev2#bare", data: { description: "No data" } }] });
+    // A branch without data, and an item whose link uses a variable
+    delete (rev2Branch as Partial<MatchNode>).data;
+    rev2Branch.children!.push({ patterns: ["^v-1$"], description: "Variable", weight: 100,
+      data: { url: "https://test.example/rev2/{n}", variables: { n: { extract: "^v-(\\d+)$" } } } });
+    expect(ask("test.example/req#v-1", reg)).toMatchObject({ status: "found", results: [{ url: "https://test.example/rev2/1" }] });
+  });
+  it("says when a versionless item is not in the language asked for (#105)", () => {
+    const reg = make(["current", "withdrawn"], true);
+    for (const b of reg.control["test.example"].match_nodes[0].children!) {
+      for (const c of b.children ?? []) c.data.lang = { default: "en", available: ["en", "fr"] };
+    }
+    expect(ask("test.example/req#same?lang=fr", reg)).toMatchObject({ status: "related" });
+    expect(ask("test.example/req#same?lang=de", reg)).toMatchObject({ status: "not_found",
+      message: 'Language "de" not available. Available: en, fr. Remove ?lang to use default (en).' });
   });
   it("corrects a version written in another case, without a message", () => {
     const r = ask("test.example/req@REV2#same");
