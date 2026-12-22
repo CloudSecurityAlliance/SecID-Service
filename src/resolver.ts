@@ -924,10 +924,17 @@ function itemInEachVersion(query: string, parsed: ParsedSecID, node: MatchNode):
       if (branch.children.some((c) => nodeMatches(c, item, true))) shaped.push(version);
       continue;
     }
+    // The listing shows the version has the item; then every matching node of the version answers, as with @version
+    const answers = matchChildrenAndResolve(branch.children.map(withData), item, { ...parsed, version }, withData(branch), node);
+    // A table that lacks the id answers with its contents (available_items), not the item: unknown, not found
+    const items = answers.filter((r) => !("data" in r && r.data && "available_items" in r.data));
+    if (answers.length > 0 && items.length === 0) {
+      shaped.push(version);
+      continue;
+    }
     listed.push(...listing);
     listedIn.push(version);
-    // The listing shows the version has the item; then every matching node of the version answers, as with @version
-    results.push(...matchChildrenAndResolve(branch.children.map(withData), item, { ...parsed, version }, withData(branch), node));
+    results.push(...items);
   }
   if (results.length === 0) {
     // Listed, but not in the language asked for: say so, as for a version that is given

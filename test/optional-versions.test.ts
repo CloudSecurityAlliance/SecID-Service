@@ -416,6 +416,14 @@ describe("the version of its source an item comes from (#89)", () => {
     node.children = node.children!.filter((c) => c.patterns[0] !== "^rev3$"); // and a version with no branch at all
     expect(ask("test.example/req#old", reg)).toMatchObject({ status: "related", results: [{ secid: "secid:control/test.example/req@rev2#old" }] });
   });
+  it("does not take a table's list of its items for the item (#105)", () => {
+    const reg = make(["current", "withdrawn"], true);
+    const rev2Item = reg.control["test.example"].match_nodes[0].children!.find((c) => c.patterns[0] === "^rev2$")!.children![0];
+    rev2Item.patterns = ["^(?:old|same|gone)$"]; // spells out "gone", but its table has no link for it
+    const r = ask("test.example/req#gone", reg);
+    expect(r).toMatchObject({ status: "related", message: "This source requires a version. Specify @version in your query." });
+    expect(r.results.map((x) => (x as { secid: string }).secid)).toEqual(["secid:control/test.example/req"]);
+  });
   it("stays related when a language leaves one version's result, and suggests that version (#105)", () => {
     const reg = make(["current", "withdrawn"], true);
     for (const b of reg.control["test.example"].match_nodes[0].children!) {
