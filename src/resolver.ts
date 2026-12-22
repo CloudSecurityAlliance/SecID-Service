@@ -1233,7 +1233,9 @@ const isDraft = (e: { status?: string }) => e.status?.startsWith("draft") ?? fal
 
 /**
  * What an edition's id may look like: a publication number, with a letter, part or
- * volume and an edition (800-53@rev5, 800-63B-4, 800-57pt1@rev6-ipd, 8011v1).
+ * volume and an edition (800-53@rev5, 800-63B-4, 800-57pt1@rev6-ipd, 8011v1); or an
+ * OMB circular, revised in place and named by the year of a revision (A-130@2016,
+ * A130@2000; SecID#635).
  *
  * MCP output shows a result's SecID as a closed value. These ids come from the
  * registry and nobody asked for them, so they must not be able to carry words
@@ -1241,7 +1243,7 @@ const isDraft = (e: { status?: string }) => e.status?.startsWith("draft") ?? fal
  * same reason as widening a grammar in sanitize.ts.
  */
 export const EDITION_ID_RE =
-  /^[0-9]{1,5}(?:-[0-9]{1,5})?[A-Z]?(?:(?:pt|v|sup)[0-9]{1,3})?(?:-(?:[0-9]{1,3}|add))?(?:@(?:(?:rev|ver|e)[0-9]{1,4}|rev[a-z])?-?(?:[if0-9]?(?:p|pr|w)d(?:-[0-9])?)?)?$/;
+  /^(?:[0-9]{1,5}(?:-[0-9]{1,5})?[A-Z]?(?:(?:pt|v|sup)[0-9]{1,3})?(?:-(?:[0-9]{1,3}|add))?(?:@(?:(?:rev|ver|e)[0-9]{1,4}|rev[a-z])?-?(?:[if0-9]?(?:p|pr|w)d(?:-[0-9])?)?)?|A-?[0-9]{1,3}(?:@(?:19|20)[0-9]{2})?)$/;
 
 /**
  * The editions of the document that `item` names and `url` leads to. Only the
