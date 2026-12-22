@@ -799,6 +799,24 @@ describe("editions of an item (#85)", () => {
           }],
         },
         {
+          patterns: ["(?i)^circular$"], description: "Revised in place, named by year", weight: 100, data: {},
+          children: [{
+            patterns: ["^(?:A-130|A130|A-130@2016|A130@2016|A-130@2000|A130@2000)$"], description: "Circular", weight: 100,
+            data: {
+              lookup_table: {
+                "A-130": page("a130-2016"), "A130": page("a130-2016"), "A-130@2016": page("a130-2016"),
+                "A130@2016": page("a130-2016"), "A-130@2000": page("a130-2000"), "A130@2000": page("a130-2000"),
+              },
+              item_versions: {
+                "A-130": [
+                  { id: "A-130@2016", version: "2016", release_date: "2016-07-28", status: "current" },
+                  { id: "A-130@2000", version: "2000", release_date: "2000-11-28", status: "active" },
+                ],
+              },
+            },
+          }],
+        },
+        {
           patterns: ["(?i)^repo$"], description: "Items with their own versions", weight: 100, data: {},
           children: [{
             patterns: ["^R-\\d+$"], description: "Record", weight: 100, data: { url: "https://example.org/r/{id}" },
@@ -928,6 +946,31 @@ describe("editions of an item (#85)", () => {
     const r = run(`${sp}900-8@rev1`);
     expect(hits(r)).toHaveLength(1);
     expect(JSON.stringify(r)).not.toContain("ignore-previous");
+  });
+
+  it("an OMB circular's older revision points to the current one (SecID#635)", () => {
+    const circ = "secid:reference/test.example/circular#";
+    for (const q of [`${circ}A-130@2000`, `${circ}A130@2000`]) {
+      const r = run(q);
+      expect(r.status).toBe("found");
+      expect(hits(r).map((h) => [h.version, h.version_status, h.is_latest])).toEqual([
+        ["2000", "active", false], ["2016", "current", true],
+      ]);
+      expect(hits(r)[1].secid).toBe(`${circ}A-130@2016`);
+      expect(hits(r)[1].weight).toBeLessThan(hits(r)[0].weight);
+      expect(hits(r)[0].versions_available!.map((v) => v.secid)).toEqual([`${circ}A-130@2016`, `${circ}A-130@2000`]);
+    }
+    const current = run(`${circ}A-130`);
+    expect(hits(current).map((h) => [h.version, h.is_latest])).toEqual([["2016", true]]);
+  });
+
+  it("the edition id form stays closed", () => {
+    for (const id of ["800-53@rev5", "800-63B-4", "A-130", "A130", "A-130@2000", "A-11@2024"]) {
+      expect(EDITION_ID_RE.test(id), id).toBe(true);
+    }
+    for (const id of ["A-1300", "A-130@20000", "A-130@1899", "AB-130", "A-130@rev5", "A-130@2000x", "a-130", "A-130 2000"]) {
+      expect(EDITION_ID_RE.test(id), id).toBe(false);
+    }
   });
 
   it("every edition in the registry has an id in the closed form", () => {

@@ -148,6 +148,20 @@ describe("sanitizeResponseForMcp (#67)", () => {
     expect(out.registry_text_untrusted.secid_query).toBe("CVE-1");
   });
 
+  it("keeps an OMB circular edition as closed values (SecID-Service#109)", () => {
+    const base = "secid:reference/whitehouse.gov/omb-circular#";
+    const edition = (v: string, status: string) =>
+      ({ secid: `${base}A-130@${v}`, version: v, status, url: `https://example.org/a130-${v}.pdf` });
+    const result = {
+      secid: `${base}A-130@2000`, weight: 100, url: "https://example.org/a130-2000.pdf",
+      version: "2000", version_status: "active", release_date: "2000-11-28", is_latest: false,
+      versions_available: [edition("2016", "current"), edition("2000", "active")],
+    };
+    const out = sanitizeResponseForMcp({ status: "found", results: [result] }) as any;
+    expect(out.results[0]).toEqual(result);
+    expect(out.results[0].registry_text_untrusted).toBeUndefined();
+  });
+
   it("never lets a registry __proto__ key reach the prototype", () => {
     const input = JSON.parse('{"results":[{"secid":"secid:advisory/x","data":{"__proto__":{"polluted":true}}}]}');
     const out = sanitizeResponseForMcp(input) as any;

@@ -283,6 +283,20 @@ describe("MCP output: registry walk (#67)", () => {
     });
   }
 
+  it("an OMB circular edition passes as closed values (SecID-Service#109)", () => {
+    const base = "secid:reference/whitehouse.gov/omb-circular#";
+    const payload = { status: "found", results: [{
+      secid: `${base}A-130@2000`, weight: 100, url: "https://example.org/a130-2000.pdf", version: "2000",
+      version_status: "active", release_date: "2000-11-28", is_latest: false,
+      versions_available: [
+        { secid: `${base}A-130@2016`, version: "2016", status: "current", url: "https://example.org/a130-2016.pdf" },
+        { secid: `${base}A-130@2000`, version: "2000", status: "active", url: "https://example.org/a130-2000.pdf" },
+      ],
+    }] };
+    expect(envelopeViolations(payload, "circular")).toEqual([]);
+    expect(envelopeViolations(sanitizeResponseForMcp(payload), "circular")).toEqual([]);
+  });
+
   it("the detector catches the old leaks (unsanitized describe of a capability)", () => {
     const raw = resolve(parseSecID("secid:capability/amazon.com/aws/lambda/execution-role", REGISTRY), REGISTRY);
     expect(envelopeViolations(raw, "raw").map((v) => v.why)).toContain("not declared at this location");
