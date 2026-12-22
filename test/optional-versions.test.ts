@@ -352,11 +352,19 @@ describe("the version of its source an item comes from (#89)", () => {
     ]);
     expect(same.message).toBe('This source requires a version. "same" is listed in versions rev3, rev2, and can be a different item in each version. ' +
       "Add @version to pick one (secid:control/test.example/req@rev3#same).");
-    // One version: found, labeled, no message
+    // One version: found, labeled; an older version says which is the latest
     const old = ask("test.example/req#old", reg);
     expect(old).toMatchObject({ status: "found", results: [{ secid: "secid:control/test.example/req@rev2#old", url: "https://test.example/rev2/old", ...rev2 }] });
     expect(old.results).toHaveLength(1);
-    expect(old.message).toBeUndefined();
+    expect(old.message).toBe(ask("test.example/req@rev2#old", reg).message);
+    expect(old.message).toContain("The latest version is rev3");
+    expect(ask("test.example/req#new", reg).message).toBeUndefined();
+    // Every matching node of a version that lists the item answers, as with @version
+    const rev3Branch = reg.control["test.example"].match_nodes[0].children!.find((c) => c.patterns[0] === "^rev3$")!;
+    rev3Branch.children!.push({ patterns: ["^[a-z]+$"], description: "Mirror", weight: 50, data: { url: "https://mirror.example/rev3/{id}" } });
+    expect(urls(ask("test.example/req#new", reg))).toEqual(urls(ask("test.example/req@rev3#new", reg)));
+    expect(urls(ask("test.example/req#new", reg))).toHaveLength(2);
+    rev3Branch.children!.pop();
     // None: the source, asking for a version, as before
     expect(ask("test.example/req#none", reg)).toMatchObject({ status: "related", message: "This source requires a version. Specify @version in your query." });
     // A version whose pattern only has the shape of the id does not count

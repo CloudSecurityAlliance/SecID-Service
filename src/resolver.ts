@@ -926,7 +926,8 @@ function itemInEachVersion(query: string, parsed: ParsedSecID, node: MatchNode):
     }
     listed.push(...listing);
     listedIn.push(version);
-    results.push(...matchChildrenAndResolve(listing, item, { ...parsed, version }, withData(branch), node));
+    // The listing shows the version has the item; then every matching node of the version answers, as with @version
+    results.push(...matchChildrenAndResolve(branch.children.map(withData), item, { ...parsed, version }, withData(branch), node));
   }
   if (results.length === 0) {
     // Listed, but not in the language asked for: say so, as for a version that is given
@@ -937,7 +938,9 @@ function itemInEachVersion(query: string, parsed: ParsedSecID, node: MatchNode):
   const filtered = applyQualifierFilters(results, parsed.qualifiers);
   if (filtered === null) return qualifierNotFoundResponse(query, results, parsed.qualifiers!);
   // Never `found` while another version has, or may have, the same id: it can be a different item there
-  if (listedIn.length === 1 && shaped.length === 0) return response(query, "found", filtered);
+  if (listedIn.length === 1 && shaped.length === 0) {
+    return response(query, "found", filtered, olderVersionNote(filtered, { ...parsed, version: listedIn[0] }, node));
+  }
   const source = `secid:${parsed.type}/${parsed.namespace}/${extractNameSlug(node, parsed.name ?? undefined)}`;
   const inVersions = listedIn.length === 1 ? `version ${listedIn[0]}` : `versions ${listedIn.join(", ")}`;
   const maybe = shaped.length === 0 ? "" :
