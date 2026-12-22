@@ -174,10 +174,17 @@ describe("lookup table resolution", () => {
 // ── Manual Tests: Version-Required Without Version ──
 
 describe("version-required handling", () => {
-  it("returns related status when version is missing", () => {
-    const r = resolveSecID("secid:weakness/owasp.org/top10#A01");
-    expect(r.status).toBe("related");
-    expect(r.message).toContain("version");
+  it("returns the item from each version that lists it when version is missing (#105)", () => {
+    // A01 is only in the 2021 list (2017 and 2013 number A1-A10): found, labeled
+    const one = resolveSecID("secid:weakness/owasp.org/top10#A01");
+    expect(one.status).toBe("found");
+    expect(one.results.map((x) => (x as ResolutionResult).secid)).toEqual(["secid:weakness/owasp.org/top10@2021#A01"]);
+    // A1 is in 2017 and 2013, a different item in each: related, asking for a version
+    const two = resolveSecID("secid:weakness/owasp.org/top10#A1");
+    expect(two.status).toBe("related");
+    expect(two.message).toContain("add @version");
+    expect(two.results.map((x) => (x as ResolutionResult).secid)).toEqual(
+      ["secid:weakness/owasp.org/top10@2017#A1", "secid:weakness/owasp.org/top10@2013#A1"]);
   });
 });
 

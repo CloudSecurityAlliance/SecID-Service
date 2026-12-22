@@ -223,13 +223,15 @@ describe("resolveFromKV", () => {
     expect((result.results[0] as { url: string }).url).toContain("owasp.org");
   });
 
-  it("returns related for version-required source without version", async () => {
+  it("returns the item from each version that lists it for a version-required source without version (#105)", async () => {
     const result = await resolveFromKV(
       env.secid_REGISTRY,
-      "secid:weakness/owasp.org/top10#A01"
+      "secid:weakness/owasp.org/top10#A1"
     );
     expect(result.status).toBe("related");
-    expect(result.message).toContain("version");
+    expect(result.message).toContain("add @version");
+    expect(result.results.map((x) => (x as { secid: string }).secid)).toEqual(
+      ["secid:weakness/owasp.org/top10@2017#A1", "secid:weakness/owasp.org/top10@2013#A1"]);
   });
 
   it("matches KV results against bundled results for CVE", async () => {

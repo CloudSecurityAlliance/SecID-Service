@@ -342,6 +342,30 @@ describe("the version of its source an item comes from (#89)", () => {
       expect(ask("test.example/req@rev3#toString", reg).message).toBe('Item "toString" not found in version rev3.');
     }
   });
+  it("returns an item without a version from each version that lists it, labeled (#105)", () => {
+    const reg = make(["current", "withdrawn"], true);
+    const same = ask("test.example/req#same", reg);
+    expect(same.status).toBe("related");
+    expect(same.results).toEqual([
+      expect.objectContaining({ secid: "secid:control/test.example/req@rev3#same", url: "https://test.example/rev3/same", ...rev3 }),
+      expect.objectContaining({ secid: "secid:control/test.example/req@rev2#same", url: "https://test.example/rev2/same", ...rev2 }),
+    ]);
+    expect(same.message).toBe('This source requires a version. "same" is listed in versions rev3, rev2, and can be a different item in each: ' +
+      "add @version to pick one (secid:control/test.example/req@rev3#same).");
+    // One version: found, labeled, no message
+    const old = ask("test.example/req#old", reg);
+    expect(old).toMatchObject({ status: "found", results: [{ secid: "secid:control/test.example/req@rev2#old", url: "https://test.example/rev2/old", ...rev2 }] });
+    expect(old.results).toHaveLength(1);
+    expect(old.message).toBeUndefined();
+    // None: the source, asking for a version, as before
+    expect(ask("test.example/req#none", reg)).toMatchObject({ status: "related", message: "This source requires a version. Specify @version in your query." });
+    // A version whose pattern only has the shape of the id does not count
+    const node = reg.control["test.example"].match_nodes[0];
+    node.children!.find((c) => c.patterns[0] === "^rev2$")!.children = [
+      { patterns: ["^[a-z]+$"], description: "Item", weight: 100, data: { url: "https://test.example/rev2/{id}" } }];
+    expect(ask("test.example/req#same", reg)).toMatchObject({ status: "found", results: [{ secid: "secid:control/test.example/req@rev3#same" }] });
+    expect(ask("test.example/req#old", reg).message).toBe("This source requires a version. Specify @version in your query.");
+  });
   it("corrects a version written in another case, without a message", () => {
     const r = ask("test.example/req@REV2#same");
     expect(r.status).toBe("corrected");

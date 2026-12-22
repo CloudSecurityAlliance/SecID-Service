@@ -796,6 +796,9 @@ function resolveVersioned(
   node: MatchNode
 ): ResolveResponse {
   if (!parsed.version) {
+    // An item without a version: the item from each version that lists it, labeled (#105)
+    const each = parsed.subpath ? itemInEachVersion(query, parsed, node) : null;
+    if (each) return each;
     // No version supplied — return all versions with disambiguation guidance
     const data: Record<string, unknown> = {
       official_name: node.data.official_name ?? node.description,
@@ -885,6 +888,42 @@ function resolveVersioned(
   return itemNotInVersion(query, parsed, node, versionChild);
 }
 
+/** The versions of a source, latest first and drafts last. */
+function versionsLatestFirst(node: MatchNode) {
+  return [...(node.data.versions_available ?? [])]
+    .sort((a, b) => Number(isDraft(a)) - Number(isDraft(b)) || (b.release_date ?? "").localeCompare(a.release_date ?? ""));
+}
+
+/**
+ * A source that requires a version, asked for an item without one: the item from each version
+ * that lists it, each labeled with its version, latest first (#105; SecID ADR-019). A version
+ * counts only if it lists the id (the test of #96), never because its pattern has the id's
+ * shape. Several versions are `related`, with a message asking for one; a single one is
+ * `found`. Null when no version lists the item.
+ */
+function itemInEachVersion(query: string, parsed: ParsedSecID, node: MatchNode): ResolveResponse | null {
+  const item = parsed.subpath!;
+  const results: ResultEntry[] = [];
+  const named: string[] = [];
+  for (const { version } of versionsLatestFirst(node)) {
+    const branch = versionChildren(node).find((c) => matchesAnyPattern(c.patterns, version));
+    const listing = (branch?.children ?? []).filter((c) => namesItem(c, item) && nodeMatches(c, item, true));
+    if (!branch || listing.length === 0) continue;
+    const found = matchChildrenAndResolve(listing, item, { ...parsed, version }, branch, node);
+    if (found.length === 0) continue;
+    results.push(...found);
+    named.push(version);
+  }
+  if (results.length === 0) return null;
+  const filtered = applyQualifierFilters(results, parsed.qualifiers);
+  if (filtered === null) return qualifierNotFoundResponse(query, results, parsed.qualifiers!);
+  if (named.length === 1) return response(query, "found", filtered);
+  const source = `secid:${parsed.type}/${parsed.namespace}/${extractNameSlug(node, parsed.name ?? undefined)}`;
+  return response(query, "related", filtered,
+    `This source requires a version. "${item}" is listed in versions ${named.join(", ")}, and can be a different item in each: ` +
+    `add @version to pick one (${source}@${named[0]}#${item}).`);
+}
+
 /** How many other versions a message names. */
 const MAX_NAMED_VERSIONS = 3;
 
@@ -904,8 +943,7 @@ function itemNotInVersion(
   const item = parsed.subpath!;
   const source = `secid:${parsed.type}/${parsed.namespace}/${extractNameSlug(node, parsed.name ?? undefined)}`;
   const lists = (children: MatchNode[]) => children.some((c) => namesItem(c, item) && nodeMatches(c, item, true));
-  const having = [...(node.data.versions_available ?? [])]
-    .sort((a, b) => Number(isDraft(a)) - Number(isDraft(b)) || (b.release_date ?? "").localeCompare(a.release_date ?? ""))
+  const having = versionsLatestFirst(node)
     .filter(({ version }) => {
       const branch = versionChildren(node).find((c) => matchesAnyPattern(c.patterns, version));
       return branch !== asked && lists(branch?.children ?? []);
