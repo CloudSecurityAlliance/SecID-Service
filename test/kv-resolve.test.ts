@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { env } from "cloudflare:test";
 import { seedRegistryKV } from "./helpers/seed-kv";
-import { resolveFromKV } from "../src/kv-resolve";
+import { resolveFromKV, resolveQuery } from "../src/kv-resolve";
 import { RegistryContext } from "../src/kv-registry";
 import { extractSecIDType } from "../src/parser";
 import { REGISTRY } from "../src/registry";
@@ -223,13 +223,23 @@ describe("resolveFromKV", () => {
     expect((result.results[0] as { url: string }).url).toContain("owasp.org");
   });
 
+  it("prefers a decoded query that reaches items over an as-is one that reaches only the source (#105)", async () => {
+    // As-is, "A%2E5" is no item, so the source asks for a version (related); decoded, "A.5" is the 2022 item (related)
+    const asIs = await resolveQuery(env.secid_REGISTRY, "secid:control/iso.org/27001#A.5");
+    const encoded = await resolveQuery(env.secid_REGISTRY, "secid:control/iso.org/27001#A%2E5");
+    expect(asIs.results.map((x) => (x as { secid: string }).secid)).toEqual(["secid:control/iso.org/27001@2022#A.5"]);
+    expect(encoded.status).toBe(asIs.status);
+    expect(encoded.results.map((x) => (x as { secid: string }).secid)).toEqual(["secid:control/iso.org/27001@2022#A.5"]);
+    expect(encoded.secid_query).toBe("secid:control/iso.org/27001#A%2E5");
+  });
+
   it("returns the item from each version that lists it for a version-required source without version (#105)", async () => {
     const result = await resolveFromKV(
       env.secid_REGISTRY,
       "secid:weakness/owasp.org/top10#A1"
     );
     expect(result.status).toBe("related");
-    expect(result.message).toContain("add @version");
+    expect(result.message).toContain("Add @version");
     expect(result.results.map((x) => (x as { secid: string }).secid)).toEqual(
       ["secid:weakness/owasp.org/top10@2017#A1", "secid:weakness/owasp.org/top10@2013#A1"]);
   });

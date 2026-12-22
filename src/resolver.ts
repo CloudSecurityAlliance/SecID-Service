@@ -908,12 +908,18 @@ function itemInEachVersion(query: string, parsed: ParsedSecID, node: MatchNode):
   const results: ResultEntry[] = [];
   const named: string[] = [];
   const listed: MatchNode[] = [];
+  const shaped: string[] = [];
   // The JSON schema lets a node leave out `data`; the resolver below reads it, from the item and from its branch.
   const withData = (c: MatchNode): MatchNode => (c.data ? c : { ...c, data: {} });
   for (const { version } of versionsLatestFirst(node)) {
     const branch = versionChildren(node).find((c) => matchesAnyPattern(c.patterns, version));
     const listing = (branch?.children ?? []).filter((c) => namesItem(c, item) && nodeMatches(c, item, true)).map(withData);
-    if (!branch || listing.length === 0) continue;
+    if (!branch) continue;
+    if (listing.length === 0) {
+      // Its pattern has the item's shape but does not list ids: the item may be there, maybe as another item
+      if ((branch.children ?? []).some((c) => nodeMatches(c, item, true))) shaped.push(version);
+      continue;
+    }
     listed.push(...listing);
     const found = matchChildrenAndResolve(listing, item, { ...parsed, version }, withData(branch), node);
     if (found.length === 0) continue;
@@ -928,11 +934,15 @@ function itemInEachVersion(query: string, parsed: ParsedSecID, node: MatchNode):
   }
   const filtered = applyQualifierFilters(results, parsed.qualifiers);
   if (filtered === null) return qualifierNotFoundResponse(query, results, parsed.qualifiers!);
-  if (named.length === 1) return response(query, "found", filtered);
+  if (named.length === 1 && shaped.length === 0) return response(query, "found", filtered);
+  // Never `found` while another version may have the same id: it can be a different item there
   const source = `secid:${parsed.type}/${parsed.namespace}/${extractNameSlug(node, parsed.name ?? undefined)}`;
+  const listedIn = named.length === 1 ? `version ${named[0]}` : `versions ${named.join(", ")}`;
+  const maybe = shaped.length === 0 ? "" :
+    ` ${shaped.length === 1 ? "Version" : "Versions"} ${shaped.join(", ")} may also have it: the registry does not list ${shaped.length === 1 ? "its" : "their"} ids.`;
   return response(query, "related", filtered,
-    `This source requires a version. "${item}" is listed in versions ${named.join(", ")}, and can be a different item in each: ` +
-    `add @version to pick one (${source}@${named[0]}#${item}).`);
+    `This source requires a version. "${item}" is listed in ${listedIn}, and can be a different item in each version.${maybe} ` +
+    `Add @version to pick one (${source}@${named[0]}#${item}).`);
 }
 
 /** How many other versions a message names. */

@@ -182,9 +182,13 @@ describe("version-required handling", () => {
     // A1 is in 2017 and 2013, a different item in each: related, asking for a version
     const two = resolveSecID("secid:weakness/owasp.org/top10#A1");
     expect(two.status).toBe("related");
-    expect(two.message).toContain("add @version");
+    expect(two.message).toContain("Add @version");
     expect(two.results.map((x) => (x as ResolutionResult).secid)).toEqual(
       ["secid:weakness/owasp.org/top10@2017#A1", "secid:weakness/owasp.org/top10@2013#A1"]);
+    // ISO 27001:2013 patterns have the shape of A.5 without listing it: not a unique answer
+    const iso = resolveSecID("secid:control/iso.org/27001#A.5");
+    expect(iso.status).toBe("related");
+    expect(iso.message).toContain("2013");
   });
 });
 

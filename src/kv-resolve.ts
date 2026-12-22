@@ -333,9 +333,16 @@ export async function resolveQuery(
 
   const altMisses: DemandMiss[] = [];
   const alt = await resolveFromKV(kv, decoded, withPending(capture, altMisses));
-  return STATUS_RANK[alt.status] > STATUS_RANK[asIs.status]
-    ? settle({ ...alt, secid_query: input }, altMisses)
-    : settle(asIs, asIsMisses);
+  // At the same status, the attempt that reached items wins: nspm#NSPM%205 decodes to the items of each version,
+  // where as-is only reaches the source (#105)
+  const better = STATUS_RANK[alt.status] > STATUS_RANK[asIs.status] ||
+    (alt.status === asIs.status && itemCount(alt) > itemCount(asIs));
+  return better ? settle({ ...alt, secid_query: input }, altMisses) : settle(asIs, asIsMisses);
+}
+
+/** How many results name an item (a SecID with a #subpath), not only a source. */
+function itemCount(r: ResolveResponse): number {
+  return r.results.filter((x) => "secid" in x && typeof x.secid === "string" && x.secid.includes("#")).length;
 }
 
 function withPending(capture: MissCapture | undefined, pendingMisses: DemandMiss[]): MissCapture | undefined {

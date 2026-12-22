@@ -93,6 +93,20 @@ const RFC3339_OR_ISO_DATE_RE =
  */
 export const TOOL_CHANGE_LOG: readonly ToolChangeEntry[] = [
   {
+    timestamp: "2026-12-22T00:45:00Z",
+    tool: "resolve",
+    change_type: "updated",
+    summary:
+      "An item asked for without a version, from a source that requires one, returns the item from each version that lists it, labeled with its version, instead of only the source: related, with a message asking for @version, or found when exactly one version can have it (#105).",
+  },
+  {
+    timestamp: "2026-12-22T00:45:00Z",
+    tool: "lookup",
+    change_type: "updated",
+    summary:
+      "An item asked for without a version, from a source that requires one, returns the item from each version that lists it, labeled with its version, instead of only the source: related, with a message asking for @version, or found when exactly one version can have it (#105).",
+  },
+  {
     timestamp: "2026-12-21T20:33:00Z",
     tool: "resolve",
     change_type: "updated",

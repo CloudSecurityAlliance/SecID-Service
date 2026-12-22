@@ -350,8 +350,8 @@ describe("the version of its source an item comes from (#89)", () => {
       expect.objectContaining({ secid: "secid:control/test.example/req@rev3#same", url: "https://test.example/rev3/same", ...rev3 }),
       expect.objectContaining({ secid: "secid:control/test.example/req@rev2#same", url: "https://test.example/rev2/same", ...rev2 }),
     ]);
-    expect(same.message).toBe('This source requires a version. "same" is listed in versions rev3, rev2, and can be a different item in each: ' +
-      "add @version to pick one (secid:control/test.example/req@rev3#same).");
+    expect(same.message).toBe('This source requires a version. "same" is listed in versions rev3, rev2, and can be a different item in each version. ' +
+      "Add @version to pick one (secid:control/test.example/req@rev3#same).");
     // One version: found, labeled, no message
     const old = ask("test.example/req#old", reg);
     expect(old).toMatchObject({ status: "found", results: [{ secid: "secid:control/test.example/req@rev2#old", url: "https://test.example/rev2/old", ...rev2 }] });
@@ -363,8 +363,13 @@ describe("the version of its source an item comes from (#89)", () => {
     const node = reg.control["test.example"].match_nodes[0];
     node.children!.find((c) => c.patterns[0] === "^rev2$")!.children = [
       { patterns: ["^[a-z]+$"], description: "Item", weight: 100, data: { url: "https://test.example/rev2/{id}" } }];
-    expect(ask("test.example/req#same", reg)).toMatchObject({ status: "found", results: [{ secid: "secid:control/test.example/req@rev3#same" }] });
+    // ...but it may have the item, so the one version that lists it is not a unique answer (#105, Codex)
+    expect(ask("test.example/req#same", reg)).toMatchObject({ status: "related", results: [{ secid: "secid:control/test.example/req@rev3#same" }],
+      message: 'This source requires a version. "same" is listed in version rev3, and can be a different item in each version. ' +
+        "Version rev2 may also have it: the registry does not list its ids. Add @version to pick one (secid:control/test.example/req@rev3#same)." });
+    expect(ask("test.example/req#same", reg).results).toHaveLength(1);
     expect(ask("test.example/req#old", reg).message).toBe("This source requires a version. Specify @version in your query.");
+    expect(ask("test.example/req#NEW", reg).message).toBe("This source requires a version. Specify @version in your query.");
   });
   it("puts a current version without a date first, and accepts an item node without data (#105)", () => {
     const reg = make(["withdrawn", "current"], true);
