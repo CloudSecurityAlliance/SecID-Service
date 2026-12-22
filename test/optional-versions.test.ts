@@ -398,6 +398,16 @@ describe("the version of its source an item comes from (#89)", () => {
     expect(ask("test.example/req#same?lang=de", reg)).toMatchObject({ status: "not_found",
       message: 'Language "de" not available. Available: en, fr. Remove ?lang to use default (en).' });
   });
+  it("treats a version without items in the registry as one that may have the item (#105)", () => {
+    const reg = make(["current", "withdrawn"], true);
+    const node = reg.control["test.example"].match_nodes[0];
+    node.children!.find((c) => c.patterns[0] === "^rev3$")!.children = [];
+    const old = ask("test.example/req#old", reg);
+    expect(old.status).toBe("related");
+    expect(old.message).toContain("Version rev3 may also have it");
+    node.children = node.children!.filter((c) => c.patterns[0] !== "^rev3$"); // and a version with no branch at all
+    expect(ask("test.example/req#old", reg)).toMatchObject({ status: "related", results: [{ secid: "secid:control/test.example/req@rev2#old" }] });
+  });
   it("stays related when a language leaves one version's result, and suggests that version (#105)", () => {
     const reg = make(["current", "withdrawn"], true);
     for (const b of reg.control["test.example"].match_nodes[0].children!) {

@@ -913,11 +913,15 @@ function itemInEachVersion(query: string, parsed: ParsedSecID, node: MatchNode):
   const withData = (c: MatchNode): MatchNode => (c.data ? c : { ...c, data: {} });
   for (const { version } of versionsLatestFirst(node)) {
     const branch = versionChildren(node).find((c) => matchesAnyPattern(c.patterns, version));
-    const listing = (branch?.children ?? []).filter((c) => namesItem(c, item) && nodeMatches(c, item, true)).map(withData);
-    if (!branch) continue;
+    // A version with no items in the registry is unknown, not empty: it may have the id (Codex, #105)
+    if (!branch?.children?.length) {
+      shaped.push(version);
+      continue;
+    }
+    const listing = branch.children.filter((c) => namesItem(c, item) && nodeMatches(c, item, true)).map(withData);
     if (listing.length === 0) {
       // Its pattern has the item's shape but does not list ids: the item may be there, maybe as another item
-      if ((branch.children ?? []).some((c) => nodeMatches(c, item, true))) shaped.push(version);
+      if (branch.children.some((c) => nodeMatches(c, item, true))) shaped.push(version);
       continue;
     }
     listed.push(...listing);
